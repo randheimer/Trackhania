@@ -28,6 +28,10 @@ export function setupMenu(previews:Preview[],h:Hooks){
  tracks.forEach((t,i)=>onlineMap.add(new Option(String(i+1).padStart(2,"0")+" · "+t.name,String(i))));
  const observer=new IntersectionObserver(entries=>{for(const entry of entries){if(!entry.isIntersecting)continue;const host=entry.target as HTMLElement;observer.unobserve(host);const i=Number(host.dataset.previewId);void h.preview(i).then(image=>{if(!host.isConnected||host.dataset.previewId!==String(i))return;const c=document.createElement("canvas");c.width=image.width;c.height=image.height;c.className="render-preview";c.setAttribute("aria-label","3D-Streckenvorschau");c.getContext("2d")?.putImageData(image,0,0);host.querySelector("svg")?.replaceWith(c);}).catch(()=>{});}});
  const showPreview=(host:HTMLElement,i:number)=>{host.dataset.previewId=String(i);host.append(preview(previews[i]));observer.observe(host);};
+ const lbMap=q<HTMLSelectElement>("#leaderboard-map"),lbGrid=q("#leaderboard-grid");let lbRequest=0;
+ tracks.forEach((t,i)=>lbMap.add(new Option(String(i+1).padStart(2,"0")+" · "+t.name,String(i))));
+ async function loadLeaderboard(){const seq=++lbRequest;lbGrid.textContent="Lade Online-Bestenliste…";try{const res=await fetch("/api/leaderboard?map="+encodeURIComponent(lbMap.value),{cache:"no-store"});if(!res.ok)throw Error("Unavailable");const data=await res.json() as {records:{name:string;ms:number}[]};if(seq!==lbRequest)return;lbGrid.replaceChildren();if(!data.records.length){lbGrid.textContent="Noch keine validierten Online-Zeiten.";return;}data.records.forEach((r,i)=>{const row=document.createElement("div");row.className="record-row";const n=document.createElement("strong"),v=document.createElement("span");n.textContent=String(i+1)+". "+r.name;v.textContent=(r.ms/1000).toFixed(3)+" s";row.append(n,v);lbGrid.append(row);});}catch{if(seq===lbRequest)lbGrid.textContent="Online-Bestenliste nicht erreichbar. Offline-Rekorde bleiben verfügbar.";}}
+ lbMap.addEventListener("change",()=>void loadLeaderboard());q("#leaderboard-refresh").addEventListener("click",()=>void loadLeaderboard());
  const refresh=()=>{
   observer.disconnect();
   const t=tracks[selected];hero.replaceChildren();showPreview(hero,selected);
@@ -50,7 +54,7 @@ export function setupMenu(previews:Preview[],h:Hooks){
   tracks.forEach((t,i)=>{const r=records[i];if(!r)return;const row=document.createElement("div");row.className="record-row";const n=document.createElement("strong"),v=document.createElement("span");n.textContent=String(i+1).padStart(2,"0")+"  "+t.name;v.textContent=time(r.ticks)+"  /  "+medalFor(i,r.ticks);row.append(n,v);if(r.samples.length){const b=document.createElement("button");b.type="button";b.textContent="Replay ansehen";b.onclick=()=>{h.leave();h.watch(i);hide();};row.append(b);}recordGrid.append(row);});
   if(!recordGrid.children.length){const p=document.createElement("p");p.textContent="Noch keine abgeschlossene Strecke.";recordGrid.append(p);}
  };
- const showPage=(p:Page)=>{page=p;root.dataset.page=p;root.querySelectorAll<HTMLElement>("[data-menu-page]").forEach(v=>v.hidden=v.dataset.menuPage!==p);root.querySelectorAll<HTMLButtonElement>("[data-nav]").forEach(b=>b.setAttribute("aria-current",String(b.dataset.nav===p)));refresh();};
+ const showPage=(p:Page)=>{page=p;root.dataset.page=p;root.querySelectorAll<HTMLElement>("[data-menu-page]").forEach(v=>v.hidden=v.dataset.menuPage!==p);root.querySelectorAll<HTMLButtonElement>("[data-nav]").forEach(b=>b.setAttribute("aria-current",String(b.dataset.nav===p)));refresh();if(p==="records")void loadLeaderboard();};
  function show(){root.hidden=false;document.body.classList.add("menu-open");showPage("home");}
  function hide(){observer.disconnect();root.hidden=true;document.body.classList.remove("menu-open");}
  root.querySelectorAll<HTMLButtonElement>("[data-nav]").forEach(b=>b.addEventListener("click",()=>showPage(b.dataset.nav as Page)));
