@@ -51,8 +51,8 @@ export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],close
   if((closed?i%32===0:[0,48,64,112].includes(i))&&!gaps[i]){
    const a=edge(i,-8.5,0),b=edge(i,8.5,0),p=points[i],angle=Math.atan2(b[0]-a[0],b[2]-a[2]);
    const col:Color=i===0?[.1,.8,.42]:[.05,.5,1];
-   m.box(a[0],a[1],a[2],.55,5,.55,col);m.box(b[0],b[1],b[2],.55,5,.55,col);
-   m.box(p[0],p[1]+4.6,p[2],.55,.7,17.4,col,angle);
+   m.box(a[0],a[1],a[2],.28,7,.28,col);m.box(b[0],b[1],b[2],.28,7,.28,col);
+   m.box(p[0],p[1]+6.8,p[2],.32,.30,17.4,col,angle);
    for(let k=0;k<16;k++){
     const u=-8+k,cc:Color=k%2?[.92,.94,.96]:[.05,.07,.08];
     m.quad(edge(i,u,.04),edge(i,u+1,.04),edge(j,u+1,.04),edge(j,u,.04),cc);
