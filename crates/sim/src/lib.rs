@@ -4,6 +4,7 @@ use std::cell::RefCell;
 const N:usize=128;
 const DT:f32=1./120.;
 const WIDTH:f32=8.;
+const GATES:[usize;4]=[0,48,64,112];
 #[derive(Clone,Copy,Default)]
 struct V{x:f32,z:f32}
 impl V {
@@ -86,7 +87,7 @@ impl Sim{
  }
  fn closed(&self)->bool{self.map==CUSTOM}
  fn respawn(&mut self){
-  let i=self.checkpoint.min(3)*32;self.p=self.points[i];self.v=V::default();
+  let i=if self.closed(){self.checkpoint.min(3)*32}else{GATES[self.checkpoint.min(3)]};self.p=self.points[i];self.v=V::default();
   let d=self.points[(i+1)%N].sub(self.p);
   self.yaw=d.x.atan2(d.z);self.progress=i as f32;self.steer=0.;self.offroad=false;self.surface=surface(self.map,i);self.boost_ticks=0;
   self.y=height(self.map,i as f32);self.vy=0.;self.pitch=0.;self.airborne=false;
@@ -140,7 +141,7 @@ impl Sim{
     let gap=(target-p).rem_euclid(N as f32);
     if delta>0.&&delta<3.&&gap>0.&&gap<=delta+0.0001{self.checkpoint+=1;}
    }else{
-    let target=if self.checkpoint==3{127.}else{((self.checkpoint+1)*32) as f32};
+    let target=if self.checkpoint==3{127.}else{GATES[self.checkpoint+1] as f32};
     if progress>p&&progress-p<4.&&p<target&&progress>=target {self.checkpoint+=1;}
    }
    if self.checkpoint==4{self.finished=true;}
