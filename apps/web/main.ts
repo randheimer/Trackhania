@@ -72,7 +72,7 @@ async function main(){
  el("#settings-close").addEventListener("click",()=>settings.close());
  const enableAudio=()=>{void audio.enable().catch(()=>{el("#audio-status").textContent="Audio konnte nicht aktiviert werden.";});};
  el("#audio-enable").addEventListener("click",enableAudio);
- const network=new Network();let inLobby=false;let raceStart=0,raceEnd=0,onlineFinished=false;
+ const network=new Network();let inLobby=false;let raceStart=0,raceEnd=0,onlineFinished=false,spectating=false;
  const playback=new Playback(()=>{paused=true;held.clear();acc=0;menu.showRecords();},()=>renderer.resetCamera());
  const menu=setupMenu(previews,{
   preview(i){const p=previews[i];return renderer.renderPreview(i,p.points,p.surfaces,p.gaps,p.rails);},
@@ -81,19 +81,21 @@ async function main(){
   resume(){if(inLobby)return;paused=false;held.clear();acc=0;enableAudio();},
   editor(){if(network.connected()){network.close();raceStart=0;raceEnd=0;onlineFinished=false;inLobby=false;menu.setOnline("Nicht verbunden",[],false);el("#online-hud").hidden=true;}el("#editor-open").click();},
   settings(){settings.showModal();enableAudio();},
-  leave(){inLobby=false;raceStart=0;raceEnd=0;onlineFinished=false;network.close();menu.setOnline("Nicht verbunden",[],false);el("#online-hud").hidden=true;},
+  leave(){spectating=false;inLobby=false;raceStart=0;raceEnd=0;onlineFinished=false;network.close();menu.setOnline("Nicht verbunden",[],false);el("#online-hud").hidden=true;},
   ready(){network.command({type:"ready",ready:!network.lobby().ready});},
   start(){network.command({type:"start"});},
   returnLobby(){network.command({type:"lobby"});},
   setMap(i){network.command({type:"map",map:i});},
-  join(room,name,mapIndex){
+  join(room,name,mapIndex,spectator){
    enableAudio();network.connect(room,name,mapIndex,m=>{
-    if(m.type==="joined"||m.type==="lobby"||m.type==="results"){inLobby=true;raceStart=0;raceEnd=0;onlineFinished=false;paused=true;held.clear();acc=0;menu.showOnline();}
-    if(m.type==="start"&&typeof m.map==="number"){inLobby=false;raceStart=m.startAt??network.serverTime();raceEnd=m.endAt??raceStart+180000;onlineFinished=false;choose(m.map);menu.setSelected(m.map);menu.markStarted();menu.hide();el("#online-hud").hidden=false;}
-    if(m.type==="closed"){inLobby=false;raceStart=0;raceEnd=0;paused=true;menu.showOnline();}
+    if(m.type==="reconnecting"){paused=true;held.clear();acc=0;menu.showOnline();menu.setOnline(m.message??"Wiederverbindung…",[],false);return;}
+    if(m.type==="joined"&&m.running&&m.resumed&&!m.spectator&&raceStart&&map===m.map){inLobby=false;paused=false;menu.hide();raceStart=m.startAt??raceStart;raceEnd=m.endAt??raceEnd;}
+    else if(m.type==="joined"||m.type==="lobby"||m.type==="results"){spectating=false;inLobby=true;raceStart=0;raceEnd=0;onlineFinished=false;paused=true;held.clear();acc=0;menu.showOnline();}
+    if((m.type==="start"||m.type==="joined"&&m.running&&m.spectator)&&typeof m.map==="number"){spectating=!!m.spectator;inLobby=false;raceStart=m.startAt??network.serverTime();raceEnd=m.endAt??raceStart+180000;onlineFinished=false;choose(m.map);menu.setSelected(m.map);menu.markStarted();menu.hide();el("#online-hud").hidden=false;}
+    if(m.type==="closed"){spectating=false;inLobby=false;raceStart=0;raceEnd=0;paused=true;menu.showOnline();}
     menu.setOnline(m.message??(m.type==="results"?"Runde beendet · Ergebnisse ungeprüft":network.connected()?"Raum "+room:"Verbindung wird aufgebaut…"),network.names(),network.connected());menu.setLobby(network.lobby());
     el("#online-hud").textContent=network.names().length+" Fahrer · "+room;el("#online-hud").hidden=!network.connected();
-   });
+   },spectator);
   }
  });
  paused=true;
@@ -106,7 +108,7 @@ async function main(){
   if(editor.open||settings.open||e.target instanceof HTMLSelectElement||e.target instanceof HTMLInputElement||(!controls.accepts(e.code)&&e.code!=="Escape"))return;
   if(menu.isOpen()){if(e.code==="Escape"&&!inLobby&&!e.repeat&&!el("#resume-tile").hidden){menu.hide();paused=false;held.clear();acc=0;enableAudio();e.preventDefault();}return;}e.preventDefault();held.add(e.code);if(e.repeat)return;
   if(controls.matches("restart",e.code)&&!raceStart)reset();
-  if(controls.matches("checkpoint",e.code)){physics.respawn();sync();}
+  if(!spectating&&controls.matches("checkpoint",e.code)){physics.respawn();sync();}
   if(controls.matches("camera",e.code)){close=!close;renderer.resetCamera();}
   if(e.code==="Escape"){paused=true;held.clear();acc=0;menu.show();}
  });
@@ -122,7 +124,7 @@ async function main(){
   const {gas,brake,steer}=controls.input(held,navigator.getGamepads?.()[0]);
   const until=raceStart?raceStart-network.serverTime():0;
   const raceExpired=!!raceEnd&&network.serverTime()>=raceEnd;
-  const active=!inLobby&&!menu.isOpen()&&!paused&&!editor.open&&!settings.open&&until<=0&&!raceExpired;
+  const active=!spectating&&!inLobby&&!menu.isOpen()&&!paused&&!editor.open&&!settings.open&&until<=0&&!raceExpired;
   physics.drain(()=>{
    prev=curr;curr=snap();
    if(physics.state(4)>0&&!recorded)recorder.add(physics.state(4),curr[0],curr[1],curr[2],curr[4],curr[5],physics.state(6)>0);
@@ -132,6 +134,7 @@ async function main(){
   const latest=snap();if(latest.some((v,i)=>v!==curr[i])){prev=latest.slice();curr=latest;renderer.resetCamera();}
   if(active){acc=Math.min(.1,acc+Math.min(dt,.1));const n=Math.min(12,Math.floor(acc*120));if(physics.advance(n,gas,brake,steer))acc-=n/120;}else acc=0;
   const alpha=!active?1:Math.min(1,acc*120);
+  if(spectating&&!menu.isOpen()){const p=network.otherPoses(now);if(p.length){const [x,z,yaw,y,pitch]=p[0];renderer.draw(x,z,yaw,0,Math.min(dt,.1),close,undefined,y,pitch,p.slice(1),0,0,true);minimap.draw(x,z);}else renderer.draw(curr[0],curr[1],curr[2],0,Math.min(dt,.1),false,undefined,curr[4],curr[5],[],0,0,true);message.textContent="Zuschauer · ESC Menü";audio.update(0,0,0,false,false,false);requestAnimationFrame(frame);return;}
   const yawDelta=Math.atan2(Math.sin(curr[2]-prev[2]),Math.cos(curr[2]-prev[2]));
   renderer.draw(prev[0]+(curr[0]-prev[0])*alpha,prev[1]+(curr[1]-prev[1])*alpha,prev[2]+yawDelta*alpha,curr[3],Math.min(dt,.1),close,ghostToggle.checked?poseAt(raceGhost,Math.max(0,physics.state(4)-1+alpha)):undefined,prev[4]+(curr[4]-prev[4])*alpha,prev[5]+(curr[5]-prev[5])*alpha,network.otherPoses(now),physics.state(14),!paused&&!menu.isOpen()&&!editor.open&&!settings.open&&!physics.state(6)?physics.state(16)*Math.min(dt,.1):0);
   if(!menu.isOpen()&&network.connected()&&until<=0&&!raceExpired)network.send([curr[0],curr[1],curr[2],curr[4],curr[5]]);

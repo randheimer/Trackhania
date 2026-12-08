@@ -59,3 +59,6 @@ Native WebGPU vehicle instancing shares one static car mesh and updates a compac
 
 ## Physics worker
 Live Rust/WASM stepping runs in a dedicated worker with fixed 120 Hz steps in bounded batches (up to 12, one outstanding batch). Packed transferable snapshots include every step for replay recording; stale replies are discarded by epoch after reset/map change/respawn. The main thread retains a separate non-stepping WASM instance for synchronous course metadata and custom layout validation. Pausing stops new steps; one already dispatched batch may complete. Slow workers drop excess wall time rather than create an unbounded queue. Worker bundle is included in the offline cache. No build/test or performance measurement.
+
+## Room reconnect and spectators
+Temporary disconnections retry for up to 35 seconds using a rotated server-issued random resume token; disconnected sessions are kept for 45 seconds. Reconnect resumes a driver in the same round in the same open browser tab, or joins as spectator if the round changed. Spectators can join running rooms, watch a driver from an overhead camera, and cannot submit positions, ready flags or finish messages. Separate limits of eight drivers and eight spectators. Tokens are held in memory, not persisted across browser reload; no account or ranked validation. No build/test execution.
