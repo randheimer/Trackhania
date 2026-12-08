@@ -1,0 +1,28 @@
+name: Build and test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.2.21'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: bun install
+      - run: bun run check
+      - run: cargo test --workspace
+      - run: bun run build
+      - run: |
+          bun run start > /tmp/trackhania.log 2>&1 &
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:3000/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3000/ | grep TRACK
+          curl -fsS http://127.0.0.1:3000/sim.wasm -o /tmp/sim.wasm
+          bun -e 'const {instance}=await WebAssembly.instantiate(await Bun.file("/tmp/sim.wasm").arrayBuffer()); const e=instance.exports; e.reset(); for(let i=0;i<120;i++)e.step(1,0,0); if(e.state(3)<36 || e.state(4)!==120)throw Error("WASM acceleration/timer failed");'
