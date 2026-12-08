@@ -145,7 +145,7 @@ export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[],surface
   uniforms.set(vp,0);uniforms.set([eye[0],eye[1],eye[2],resolution>=1?1:0,x,y,z,yaw],16);device.queue.writeBuffer(uniform,0,uniforms);
   travel=(travel+distance)%10000;instances.set([x,z,yaw,y,pitch,steer,travel,0,...suspension,...orientation],0);
   let count=1;if(ghost){instances.set([ghost[0],ghost[1],ghost[2],ghost[3],ghost[4],0,0,1,0,0,0,0,...ghost.slice(5,9)],count++*16);}
-  for(const p of peers){if(count>=9)break;instances.set([p[0],p[1],p[2],p[3],p[4],0,0,1,0,0,0,0],count++*12);}
+  for(const p of peers){if(count>=9)break;instances.set([p[0],p[1],p[2],p[3],p[4],0,0,1,0,0,0,0,...p.slice(5,9)],count++*16);}
   device.queue.writeBuffer(instanceBuffer,0,instances,0,count*16);
   const encoder=device.createCommandEncoder(),view=ctx.getCurrentTexture().createView();
   if(resolution>=1){

@@ -66,7 +66,8 @@ impl Route{
  }
  pub fn custom(nodes:[Node;N])->Option<Self>{
   for i in 0..N{let d=(nodes[(i+1)%N].p-nodes[i].p).norm();if !(0.5..=15.).contains(&d){return None}}
-  for i in 0..N{for j in i+1..N{let steps=(j-i).min(N-(j-i));if steps<8{continue}let d=nodes[i].p-nodes[j].p;if d.x*d.x+d.z*d.z<16.*16.&&d.y.abs()<7.{return None}}}
+  let mut arc=[0.;N+1];for i in 0..N{arc[i+1]=arc[i]+(nodes[(i+1)%N].p-nodes[i].p).norm();}
+  for i in 0..N{for j in i+1..N{let along=arc[j]-arc[i];if along.min(arc[N]-along)<28.{continue}let d=nodes[i].p-nodes[j].p;if d.x*d.x+d.z*d.z<18.*18.&&d.y.abs()<19.{return None}}}
   Some(Self::build(CUSTOM,nodes,true,false))
  }
  fn edge(&self,i:usize,x:f32,y:f32)->Point<Real>{self.nodes[i].p+self.frames[i].right*x+self.frames[i].up*y}

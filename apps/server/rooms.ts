@@ -46,7 +46,7 @@ export const raceSocket={
   if(m?.type==="join"&&!ws.data.room){
    const code=typeof m.room==="string"?m.room.toUpperCase():"",name=typeof m.name==="string"?m.name.trim().slice(0,20):"";
    if(!/^[A-Z0-9_-]{1,16}$/.test(code)||!name||!Number.isInteger(m.map)||m.map<0||m.map>=tracks.length){send(ws,{type:"error",message:"Ungültige Lobby."});ws.close(1008);return;}
-   if(m.protocol!==3||m.version!==physicsVersion){send(ws,{type:"error",message:"Spielversion abweichend. Bitte alle Tabs schließen und neu laden."});ws.close(1008);return;}
+   if(m.protocol!==4||m.version!==physicsVersion){send(ws,{type:"error",message:"Spielversion abweichend. Bitte alle Tabs schließen und neu laden."});ws.close(1008);return;}
    if(typeof m.guest!=="string"||!/^[a-f0-9-]{36}$/i.test(m.guest)){ws.close(1008);return;}
    const guest=new Bun.CryptoHasher("sha256").update(m.guest).digest("hex");
    let r=rooms.get(code);

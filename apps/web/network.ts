@@ -1,6 +1,6 @@
 import {storage} from "./storage";
 import {encodeInput,type Input} from "../../packages/protocol/input";
-import type {Pose} from "./replay";
+import {mixPose,type Pose} from "./replay";
 import {PoseDecoder} from "../../packages/protocol/pose";
 export type Peer={id:string;name:string;ready?:boolean;slot?:number;finish?:number;verified?:boolean;rejected?:boolean;spectator?:boolean};
 type Msg={type:string;id?:string;map?:number;room?:string;peers?:Peer[];message?:string;host?:string;running?:boolean;round?:number;startAt?:number;endAt?:number;serverNow?:number;t?:number;token?:string;resumed?:boolean;spectator?:boolean;seq?:number};
@@ -11,16 +11,17 @@ export class Network{
  private token="";private retry?:ReturnType<typeof setTimeout>;private spectator=false;private retryUntil=0;
  private decoder=new PoseDecoder();
  private transitions=new Map<string,{from:Pose;to:Pose;at:number}>();
- private interpolate(id:string,now:number):Pose|undefined{const a=this.transitions.get(id);if(!a)return;const t=Math.max(0,Math.min(1,(now-a.at)/100));const delta=Math.atan2(Math.sin(a.to[2]-a.from[2]),Math.cos(a.to[2]-a.from[2]));return [a.from[0]+(a.to[0]-a.from[0])*t,a.from[1]+(a.to[1]-a.from[1])*t,a.from[2]+delta*t,a.from[3]+(a.to[3]-a.from[3])*t,a.from[4]+(a.to[4]-a.from[4])*t];}
+ private interpolate(id:string,now:number):Pose|undefined{const a=this.transitions.get(id);if(!a)return;return mixPose(a.from,a.to,Math.max(0,Math.min(1,(now-a.at)/100)));}
+
  serverTime(){return performance.timeOrigin+performance.now()+this.offset;}
  connect(room:string,name:string,map:number,cb:(m:Msg)=>void,spectator=false){
   this.close();this.open(room,name,map,cb,spectator);}
  private open(room:string,name:string,map:number,cb:(m:Msg)=>void,spectator:boolean){this.retry=undefined;const url=new URL("/race",location.href);url.protocol=location.protocol==="https:"?"wss:":"ws:";
   const ws=this.ws=new WebSocket(url);ws.binaryType="arraybuffer";
   const ping=()=>{if(this.ws===ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:"ping",t:performance.timeOrigin+performance.now()}));};
-  ws.onopen=()=>{if(this.ws!==ws)return;ws.send(JSON.stringify({type:"join",room,name,map,spectator,protocol:3,version:this.version,guest:this.guest,token:this.token||undefined}));ping();this.pingTimer=setInterval(ping,1000);};
+  ws.onopen=()=>{if(this.ws!==ws)return;ws.send(JSON.stringify({type:"join",room,name,map,spectator,protocol:4,version:this.version,guest:this.guest,token:this.token||undefined}));ping();this.pingTimer=setInterval(ping,1000);};
   ws.onmessage=e=>{if(this.ws!==ws)return;
-   if(e.data instanceof ArrayBuffer){const p=this.decoder.decode(e.data);if(!p)return;const peer=this.peers.find(x=>x.slot===p.slot);if(!peer||peer.id===this.id)return;const now=performance.now();let from=this.interpolate(peer.id,now)??p.pose;if(Math.hypot(from[0]-p.pose[0],from[1]-p.pose[1])>20)from=p.pose;this.transitions.set(peer.id,{from,to:p.pose,at:now});return;}
+   if(e.data instanceof ArrayBuffer){const p=this.decoder.decode(e.data);if(!p)return;const peer=this.peers.find(x=>x.slot===p.slot);if(!peer||peer.id===this.id)return;const now=performance.now();let from=this.interpolate(peer.id,now)??p.pose;if(Math.hypot(from[0]-p.pose[0],from[1]-p.pose[1],from[3]-p.pose[3])>20)from=p.pose;this.transitions.set(peer.id,{from,to:p.pose,at:now});return;}
    try{const m=JSON.parse(String(e.data)) as Msg;
     if(m.type==="pong"&&typeof m.t==="number"&&typeof m.serverNow==="number"){const n=performance.timeOrigin+performance.now(),rtt=n-m.t;if(rtt>=0&&rtt<=this.bestRtt+10){this.bestRtt=Math.min(this.bestRtt,rtt);this.offset=m.serverNow-(m.t+n)/2;this.clockReady=true;}return;}
     if(!this.clockReady&&typeof m.serverNow==="number")this.offset=m.serverNow-(performance.timeOrigin+performance.now());

@@ -17,5 +17,5 @@ export class Run{
   return true;
  }
  replay(){return this.proof.slice(0,this.used);}
- pose():Pose{return [this.sim.state(0),this.sim.state(1),this.sim.state(2),this.sim.state(10),this.sim.state(11)];}
+ pose():Pose{return [this.sim.state(0),this.sim.state(1),this.sim.state(2),this.sim.state(10),this.sim.state(11),this.sim.state(21),this.sim.state(22),this.sim.state(23),this.sim.state(24)];}
 }

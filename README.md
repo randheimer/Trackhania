@@ -85,3 +85,5 @@ Original Blender 5.3 formula-style model with separate tire/rim/spoke components
 
 ## Rapier3D migration (implementation)
 Pinned Rapier3D 0.22.0 with enhanced-determinism replaces the planar simulation. The same 120 Hz WASM binary serves client and server; a dynamic chassis with CCD, four suspension rays, contact forces, tire friction and gravity drives the car. Road ribbon frames are shared through WASM exports. Courses 48–50 now introduce wallride, banked turns and a complete laterally offset vertical loop. Arcade downforce is applied only during contact, with no centerline snapping. Handling, stability, loop traversability and performance are unverified: no game build or tests have been run.
+
+Full 3D orientation is preserved by quaternion interpolation for cameras, ghosts, spectators and peer vehicles. Protocol 4 compresses three position coordinates and four quaternion components into 16-byte keyframes or 9-byte delta frames. Old clients are rejected by protocol and WASM version. Local PB namespace is physics-6 because old replay geometry and physics are incompatible.
