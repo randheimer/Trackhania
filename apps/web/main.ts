@@ -13,6 +13,7 @@ import {setupLiveries} from "./liveries";
 import {Playback} from "./playback";
 type Sim={reset():void;respawn():void;step(g:number,b:number,s:number):void;state(i:number):number;track_x(i:number):number;track_z(i:number):number;track_y(i:number):number;track_gap(i:number):number;track_rail(i:number):number;select_track(i:number):void;track_surface(i:number):number;custom_point(i:number,x:number,z:number):number;custom_commit():number};
 const el=(s:string)=>document.querySelector<HTMLElement>(s)!;
+const text=(node:HTMLElement,value:string)=>{if(node.textContent!==value)node.textContent=value;};
 const message=el("#message"),speedEl=el("#speed"),timeEl=el("#time"),cpEl=el("#cp"),bestEl=el("#best");
 const fmt=(ticks:number)=>{const ms=Math.floor(ticks*1000/120),m=Math.floor(ms/60000),s=Math.floor(ms/1000)%60;return String(m).padStart(2,"0")+":"+String(s).padStart(2,"0")+"."+String(ms%1000).padStart(3,"0");};
 async function main(){
@@ -29,11 +30,11 @@ async function main(){
  const surfaces=()=>Array.from({length:128},(_,i)=>sim.track_surface(i));
  const gaps=()=>Array.from({length:128},(_,i)=>sim.track_gap(i)>0);
  const rails=()=>Array.from({length:128},(_,i)=>sim.track_rail(i)>0);
- const previews=tracks.map((_,i)=>{sim.select_track(i);return {points:points(),gaps:gaps()};});sim.select_track(0);
+ const previews=tracks.map((_,i)=>{sim.select_track(i);return {points:points(),gaps:gaps(),surfaces:surfaces(),rails:rails()};});sim.select_track(0);
  const renderer=await makeRenderer(document.querySelector<HTMLCanvasElement>("#game")!,points(),surfaces(),gaps(),false,rails());
  const minimap=new Minimap(document.querySelector<HTMLCanvasElement>("#minimap")!);minimap.setTrack(points(),gaps(),false);
  const trackInfo=el("#track-info"),nextButton=el("#next-track");
- const refreshTrack=()=>{el("#race-title").textContent=map===CUSTOM?"EIGENE STRECKE":tracks[map].name.toUpperCase();trackInfo.textContent=map===CUSTOM?"Eigene Strecke · Rundkurs":tracks[map].difficulty;renderer.setTrack(points(),surfaces(),gaps(),map===CUSTOM,rails());minimap.setTrack(points(),gaps(),map===CUSTOM);};
+ const refreshTrack=()=>{el("#race-title").textContent=map===CUSTOM?"EIGENE STRECKE":tracks[map].name.toUpperCase();trackInfo.textContent=map===CUSTOM?"Eigene Strecke · Rundkurs":tracks[map].difficulty;renderer.setTrack(points(),surfaces(),gaps(),map===CUSTOM,rails(),map===CUSTOM?0:map);minimap.setTrack(points(),gaps(),map===CUSTOM);};
  trackInfo.textContent=tracks[0].difficulty;
  const ghostToggle=document.querySelector<HTMLInputElement>("#ghost")!;
  const medalEl=el("#medal"),surfaceEl=el("#surface");
@@ -71,6 +72,7 @@ async function main(){
  const network=new Network();let inLobby=false;let raceStart=0,raceEnd=0,onlineFinished=false;
  const playback=new Playback(()=>{paused=true;held.clear();acc=0;menu.showRecords();},()=>renderer.resetCamera());
  const menu=setupMenu(previews,{
+  preview(i){const p=previews[i];return renderer.renderPreview(i,p.points,p.surfaces,p.gaps,p.rails);},
   watch(i){choose(i);menu.setSelected(i);paused=true;if(record)playback.start(record);},
   choose(i){choose(i);menu.setSelected(i);enableAudio();},
   resume(){if(inLobby)return;paused=false;held.clear();acc=0;enableAudio();},
@@ -135,7 +137,7 @@ async function main(){
   if(cp>lastCP){for(let i=lastCP;i<Math.min(cp,4);i++)splits[i]=ticks;lastCP=cp;const ref=raceGhost?.splits?.[cp-1];const split=el("#split");if(typeof ref==="number"){const d=(ticks-ref)/120;split.textContent=(d>0?"+":d<0?"−":"±")+Math.abs(d).toFixed(3);split.dataset.delta=d>0?"slow":"fast";}else{split.textContent=cp===4?"ZIEL":fmt(ticks);split.dataset.delta="";}splitUntil=now+2800;}
   if(!finished&&now>splitUntil)el("#split").textContent="";
   const drive=drivetrain(curr[3],gas);el("#gear").textContent=String(drive.gear);const rpm=document.querySelector<HTMLProgressElement>("#rpm")!;rpm.value=drive.rpm;el("#tach-fill").setAttribute("stroke-dasharray",Math.min(100,drive.rpm/11800*100)+" 100");
-  speedEl.textContent=String(Math.round(curr[3]));timeEl.textContent=fmt(ticks);cpEl.textContent=Math.min(3,cp)+" / 3";document.querySelectorAll(".gate-dots i").forEach((v,i)=>v.classList.toggle("passed",i<cp));
+  text(speedEl,String(Math.round(curr[3])));text(timeEl,fmt(ticks));text(cpEl,Math.min(3,cp)+" / 3");document.querySelectorAll(".gate-dots i").forEach((v,i)=>v.classList.toggle("passed",i<cp));
   if(finished&&!recorded){recorded=true;if(!raceStart&&(!record||ticks<record.ticks)){record={...recorder.finish(ticks),splits:splits.slice()};saveRecord(recordKey,record);updateBest();}}
   const boost=sim.state(9)>0;surfaceEl.textContent=boost?"TURBO":(["Asphalt","Erde","Eis","Turbo","Gras"][sim.state(8)]??"Asphalt");surfaceEl.classList.toggle("boost",boost);
   audio.update(curr[3],gas,steer,sim.state(8)!==0,boost,!menu.isOpen()&&!paused&&!editor.open&&!settings.open&&!finished&&!renderer.isLost());
