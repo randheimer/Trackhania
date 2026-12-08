@@ -4,12 +4,12 @@ import {saveBest} from "./leaderboard";
 import {tracks} from "../web/tracks";
 import type {ServerWebSocket} from "bun";
 import {encodePose,type Pose} from "../../packages/protocol/pose";
-export type Client={id:string;name:string;room:string;last:number;ready?:boolean;pose?:Pose;slot?:number;finish?:number;lastCommand?:number;token?:string;spectator?:boolean;raceRound?:number;leaving?:boolean;guest?:string;run?:Run;verified?:boolean};
+export type Client={id:string;name:string;room:string;last:number;ready?:boolean;pose?:Pose;slot?:number;finish?:number;lastCommand?:number;token?:string;spectator?:boolean;raceRound?:number;leaving?:boolean;guest?:string;run?:Run;verified?:boolean;rejected?:boolean};
 type Saved={data:Client;expires:number};
 type Room={map:number;host:string;running:boolean;clients:Set<ServerWebSocket<Client>>;saved:Map<string,Saved>;startAt:number;endAt:number;round:number;timer?:ReturnType<typeof setTimeout>;cleanup?:ReturnType<typeof setTimeout>};
 const rooms=new Map<string,Room>();
 const drivers=(r:Room)=>Array.from(r.clients).filter(p=>!p.data.spectator);
-const snapshot=(r:Room)=>Array.from(r.clients,p=>({id:p.data.id,name:p.data.name,ready:!!p.data.ready,slot:p.data.slot,finish:p.data.finish,verified:!!p.data.verified,spectator:!!p.data.spectator}));
+const snapshot=(r:Room)=>Array.from(r.clients,p=>({id:p.data.id,name:p.data.name,ready:!!p.data.ready,slot:p.data.slot,finish:p.data.finish,verified:!!p.data.verified,rejected:!!p.data.rejected,spectator:!!p.data.spectator}));
 function send(ws:ServerWebSocket<Client>,msg:object){if(ws.getBufferedAmount()<32768)ws.send(JSON.stringify(msg));else ws.close(1013,"Slow client");}
 function prune(r:Room){for(const [token,s] of r.saved)if(s.expires<=Date.now())r.saved.delete(token);}
 function elect(r:Room){if(!drivers(r).some(p=>p.data.id===r.host))r.host=drivers(r)[0]?.data.id??"";}
@@ -23,7 +23,8 @@ export const raceSocket={
   if(typeof raw!=="string"){
    const r=rooms.get(ws.data.room),now=Date.now(),run=ws.data.run;
    if(ws.data.spectator||!r?.running||now<r.startAt-100||now>=r.endAt||!run||ws.data.slot===undefined||ws.data.finish!==undefined)return;
-   const packet=decodeInput(raw);if(!packet||!run.apply(packet,now-r.startAt))return;
+   const packet=decodeInput(raw);if(!packet)return;
+   if(!run.apply(packet,now-r.startAt)){if(run.invalid&&!ws.data.rejected){ws.data.rejected=true;send(ws,{type:"invalid",message:"Lauf ungültig: Eingabefolge oder Simulationszeit stimmt nicht."});publish(r);}return;}
    ws.data.pose=run.pose();
    if(now-run.lastRelay>=66||run.finished){run.lastRelay=now;const out=encodePose(ws.data.pose,ws.data.slot);for(const p of r.clients)if(p!==ws&&p.getBufferedAmount()<8192)p.send(out);}
    if(run.finished){
@@ -32,7 +33,7 @@ export const raceSocket={
     ws.data.finish=ms;ws.data.verified=true;
     if(ws.data.guest)try{saveBest(r.map,ws.data.guest,ws.data.name,ms);}catch(e){console.error("Leaderboard write failed",e);}
     publish(r);
-    if(drivers(r).every(p=>p.data.finish!==undefined)&&!Array.from(r.saved.values()).some(s=>!s.data.spectator&&s.expires>now&&s.data.raceRound===r!.round&&s.data.finish===undefined))end(r);
+    if(drivers(r).every(p=>p.data.finish!==undefined||p.data.rejected)&&!Array.from(r.saved.values()).some(s=>!s.data.spectator&&s.expires>now&&s.data.raceRound===r!.round&&s.data.finish===undefined))end(r);
    }
    return;
   }
@@ -57,7 +58,7 @@ export const raceSocket={
    const used=new Set([...drivers(r).map(p=>p.data.slot),...reserved.map(s=>s.data.slot)]);
    ws.data={...ws.data,...(saved?.data??{}),room:code,name:saved?.data.name??name,guest,spectator,ready:false,last:0,lastCommand:now,leaving:false,token:crypto.randomUUID()+crypto.randomUUID(),slot:spectator?undefined:saved?.data.slot??Array.from({length:8},(_,i)=>i).find(i=>!used.has(i))};
    if(saved)r.saved.delete(m.token);
-   if(!r.running||spectator){ws.data.finish=undefined;ws.data.pose=undefined;ws.data.run=undefined;ws.data.verified=false;}
+   if(!r.running||spectator){ws.data.finish=undefined;ws.data.pose=undefined;ws.data.run=undefined;ws.data.verified=false;ws.data.rejected=false;}
    clearTimeout(r.cleanup);r.clients.add(ws);elect(r);
    send(ws,{type:"joined",id:ws.data.id,token:ws.data.token,resumed:!!saved,map:r.map,room:code,host:r.host,running:r.running,spectator,round:r.round,startAt:r.startAt,endAt:r.endAt,seq:ws.data.run?.steps??0,peers:snapshot(r),serverNow:now});
    publish(r);
@@ -73,7 +74,7 @@ export const raceSocket={
    if(m?.type==="map"&&r.host===ws.data.id&&Number.isInteger(m.map)&&m.map>=0&&m.map<tracks.length){r.map=m.map;for(const p of r.clients){p.data.ready=false;p.data.finish=undefined;}publish(r);return;}
    if(m?.type==="start"&&r.host===ws.data.id&&drivers(r).length&&drivers(r).every(p=>p.data.ready)){
     r.running=true;r.round++;r.startAt=now+4000;r.endAt=r.startAt+180000;
-    for(const p of r.clients){p.data.finish=undefined;p.data.verified=false;p.data.pose=undefined;p.data.run=p.data.spectator?undefined:new Run(r.map);p.data.raceRound=r.round;send(p,{type:"start",map:r.map,host:r.host,running:true,spectator:!!p.data.spectator,round:r.round,startAt:r.startAt,endAt:r.endAt,serverNow:now});}
+    for(const p of r.clients){p.data.finish=undefined;p.data.verified=false;p.data.rejected=false;p.data.pose=undefined;p.data.run=p.data.spectator?undefined:new Run(r.map);p.data.raceRound=r.round;send(p,{type:"start",map:r.map,host:r.host,running:true,spectator:!!p.data.spectator,round:r.round,startAt:r.startAt,endAt:r.endAt,serverNow:now});}
     r.timer=setTimeout(()=>end(r!),r.endAt-now);publish(r);return;
    }
   }

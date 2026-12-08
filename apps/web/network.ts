@@ -2,12 +2,12 @@ import {storage} from "./storage";
 import {encodeInput,type Input} from "../../packages/protocol/input";
 import type {Pose} from "./replay";
 import {decodePose} from "../../packages/protocol/pose";
-export type Peer={id:string;name:string;ready?:boolean;slot?:number;finish?:number;verified?:boolean;spectator?:boolean};
+export type Peer={id:string;name:string;ready?:boolean;slot?:number;finish?:number;verified?:boolean;rejected?:boolean;spectator?:boolean};
 type Msg={type:string;id?:string;map?:number;room?:string;peers?:Peer[];message?:string;host?:string;running?:boolean;round?:number;startAt?:number;endAt?:number;serverNow?:number;t?:number;token?:string;resumed?:boolean;spectator?:boolean;seq?:number};
 export class Network{
  private ws?:WebSocket;private id="";private peers:Peer[]=[];private last=0;private host="";private running=false;private map=0;private round=0;
  private offset=0;private bestRtt=Infinity;private clockReady=false;private pingTimer?:ReturnType<typeof setInterval>;private lastPacket?:Uint8Array;
- private seq=0;private guest="";constructor(private version:string){let id=storage.getItem("trackhania:guest");if(!id||! /^[a-f0-9-]{36}$/i.test(id)){id=crypto.randomUUID();storage.setItem("trackhania:guest",id);}this.guest=id;}
+ private seq=0;private invalid=false;private guest="";constructor(private version:string){let id=storage.getItem("trackhania:guest");if(!id||! /^[a-f0-9-]{36}$/i.test(id)){id=crypto.randomUUID();storage.setItem("trackhania:guest",id);}this.guest=id;}
  private token="";private retry?:ReturnType<typeof setTimeout>;private spectator=false;private retryUntil=0;
  private transitions=new Map<string,{from:Pose;to:Pose;at:number}>();
  private interpolate(id:string,now:number):Pose|undefined{const a=this.transitions.get(id);if(!a)return;const t=Math.max(0,Math.min(1,(now-a.at)/100));const delta=Math.atan2(Math.sin(a.to[2]-a.from[2]),Math.cos(a.to[2]-a.from[2]));return [a.from[0]+(a.to[0]-a.from[0])*t,a.from[1]+(a.to[1]-a.from[1])*t,a.from[2]+delta*t,a.from[3]+(a.to[3]-a.from[3])*t,a.from[4]+(a.to[4]-a.from[4])*t];}
@@ -23,8 +23,8 @@ export class Network{
    try{const m=JSON.parse(String(e.data)) as Msg;
     if(m.type==="pong"&&typeof m.t==="number"&&typeof m.serverNow==="number"){const n=performance.timeOrigin+performance.now(),rtt=n-m.t;if(rtt>=0&&rtt<=this.bestRtt+10){this.bestRtt=Math.min(this.bestRtt,rtt);this.offset=m.serverNow-(m.t+n)/2;this.clockReady=true;}return;}
     if(!this.clockReady&&typeof m.serverNow==="number")this.offset=m.serverNow-(performance.timeOrigin+performance.now());
-    if(m.type==="joined"){this.seq=m.seq??0;this.id=m.id??"";this.token=m.token??"";this.retryUntil=0;this.spectator=!!m.spectator;}
-    if(m.type==="start")this.seq=0;
+    if(m.type==="joined"){if(m.resumed&&m.running&&this.seq!==(m.seq??0))this.invalid=true;this.seq=m.seq??0;this.id=m.id??"";this.token=m.token??"";this.retryUntil=0;this.spectator=!!m.spectator;}
+    if(m.type==="start"){this.seq=0;this.invalid=false;}if(m.type==="invalid")this.invalid=true;
     if(["start","lobby","results"].includes(m.type)){this.transitions.clear();this.lastPacket=undefined;}
     if(m.host!==undefined)this.host=m.host;if(m.running!==undefined)this.running=m.running;if(m.map!==undefined)this.map=m.map;if(m.round!==undefined)this.round=m.round;
     if(m.peers){this.peers=m.peers;const ids=new Set(m.peers.map(p=>p.id));for(const id of this.transitions.keys())if(!ids.has(id))this.transitions.delete(id);}
@@ -34,13 +34,14 @@ export class Network{
   ws.onerror=()=>{if(this.ws===ws&&!this.retryUntil)cb({type:"error",message:"Verbindung fehlgeschlagen."});};
   ws.onclose=e=>{if(this.ws!==ws)return;clearInterval(this.pingTimer);this.ws=undefined;this.id="";this.transitions.clear();this.lastPacket=undefined;if(this.token&&e.code!==1008){if(!this.retryUntil)this.retryUntil=performance.now()+35000;if(performance.now()<this.retryUntil){cb({type:"reconnecting",message:"Verbindung unterbrochen · Wiederverbindung…"});this.retry=setTimeout(()=>this.open(room,name,map,cb,spectator),1500);return;}}this.close();cb({type:"closed",message:"Verbindung getrennt."});};
  }
- canInput(){return this.connected()&&this.running&&!this.spectator&&this.ws!.bufferedAmount<8192&&!this.peers.find(p=>p.id===this.id)?.finish;}
+ canInput(){return this.connected()&&this.running&&!this.invalid&&!this.spectator&&this.ws!.bufferedAmount<8192&&!this.peers.some(p=>p.id===this.id&&(p.finish!==undefined||p.rejected));}
  input(count:number,gas:number,brake:number,steer:number){if(!this.canInput())return false;const i:Input={count,seq:this.seq,gas,brake,steer};this.ws!.send(encodeInput(i));this.seq+=count;return true;}
  otherPoses(now:number):Pose[]{return this.peers.filter(p=>p.id!==this.id&&this.transitions.has(p.id)).map(p=>this.interpolate(p.id,now)!);}
  command(m:object){if(this.connected())this.ws!.send(JSON.stringify(m));}
- lobby(){return {connected:this.connected(),host:!!this.id&&this.id===this.host,spectator:this.spectator,ready:!!this.peers.find(p=>p.id===this.id)?.ready,running:this.running,allReady:this.peers.some(p=>!p.spectator)&&this.peers.filter(p=>!p.spectator).every(p=>p.ready),map:this.map,players:[...this.peers].sort((a,b)=>(a.finish??Infinity)-(b.finish??Infinity)).map(p=>p.name+(p.spectator?" · Zuschauer":"")+(p.id===this.host?" · Host":"")+(p.finish!==undefined?" · "+(p.finish/1000).toFixed(3)+" s"+(p.verified?" · validiert":" · ungeprüft"):p.ready?" · Bereit":""))};}
+ lobby(){return {connected:this.connected(),host:!!this.id&&this.id===this.host,spectator:this.spectator,ready:!!this.peers.find(p=>p.id===this.id)?.ready,running:this.running,allReady:this.peers.some(p=>!p.spectator)&&this.peers.filter(p=>!p.spectator).every(p=>p.ready),map:this.map,players:[...this.peers].sort((a,b)=>(a.finish??Infinity)-(b.finish??Infinity)).map(p=>p.name+(p.spectator?" · Zuschauer":"")+(p.id===this.host?" · Host":"")+(p.finish!==undefined?" · "+(p.finish/1000).toFixed(3)+" s"+(p.verified?" · validiert":" · ungeprüft"):p.rejected?" · Ungültig":p.ready?" · Bereit":""))};}
+ invalidRun(){return this.invalid||this.peers.some(p=>p.id===this.id&&p.rejected);}
  reconnecting(){return this.retryUntil>0;}
  names(){return this.peers.map(p=>p.name);}
  connected(){return !!this.id&&this.ws?.readyState===WebSocket.OPEN;}
- close(){const old=this.ws;if(old?.readyState===WebSocket.OPEN)old.send(JSON.stringify({type:"leave"}));clearTimeout(this.retry);this.retry=undefined;this.token="";this.retryUntil=0;this.spectator=false;this.ws=undefined;clearInterval(this.pingTimer);this.pingTimer=undefined;this.id="";this.host="";this.running=false;this.peers=[];this.transitions.clear();this.lastPacket=undefined;this.bestRtt=Infinity;this.clockReady=false;this.offset=0;old?.close();}
+ close(){const old=this.ws;if(old?.readyState===WebSocket.OPEN)old.send(JSON.stringify({type:"leave"}));clearTimeout(this.retry);this.retry=undefined;this.token="";this.invalid=false;this.seq=0;this.retryUntil=0;this.spectator=false;this.ws=undefined;clearInterval(this.pingTimer);this.pingTimer=undefined;this.id="";this.host="";this.running=false;this.peers=[];this.transitions.clear();this.lastPacket=undefined;this.bestRtt=Infinity;this.clockReady=false;this.offset=0;old?.close();}
 }
