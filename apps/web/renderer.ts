@@ -30,16 +30,16 @@ export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[],surface
   for(let i=0;i<base.length;i+=6){out[i]=x+base[i]*co+base[i+2]*si;out[i+1]=base[i+1];out[i+2]=z-base[i]*si+base[i+2]*co;out[i+3]=base[i+3];out[i+4]=base[i+4];out[i+5]=base[i+5];}
  };
  let depth:GPUTexture|undefined;
- let eye:Vec|undefined;let lost=false;
+ let eye:Vec|undefined;let lost=false;let resolution=1;
  void device.lost.then(()=>{lost=true;document.querySelector("#message")!.textContent="Grafikgerät verloren. Bitte Seite neu laden.";});
- return {setTrack(p:Vec[],s:number[]){
+ return {setQuality(value:number){resolution=value;},isLost(){return lost;},setTrack(p:Vec[],s:number[]){
   const data=new Float32Array(makeTrack(p,s).data);
   const next=device.createBuffer({size:data.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
   device.queue.writeBuffer(next,0,data);const old=staticBuf;staticBuf=next;track=data;
   void device.queue.onSubmittedWorkDone().then(()=>old.destroy());eye=undefined;
  },resetCamera(){eye=undefined;},draw(x:number,z:number,yaw:number,speed:number,dt:number,close:boolean,ghost?:Pose){
   if(lost)return;
-  const scale=Math.min(devicePixelRatio,1.5);
+  const scale=Math.min(devicePixelRatio,1.5)*resolution;
   const w=Math.min(device.limits.maxTextureDimension2D,Math.max(1,Math.floor(canvas.clientWidth*scale))),h=Math.min(device.limits.maxTextureDimension2D,Math.max(1,Math.floor(canvas.clientHeight*scale)));
   if(!depth||w!==canvas.width||h!==canvas.height){canvas.width=w;canvas.height=h;depth?.destroy();depth=device.createTexture({size:[w,h],format:"depth24plus",usage:GPUTextureUsage.RENDER_ATTACHMENT});}
   const dx=Math.sin(yaw),dz=Math.cos(yaw),dist=close?5:10+speed*.008;

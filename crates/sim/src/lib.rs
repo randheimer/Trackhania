@@ -69,6 +69,9 @@ impl Sim {
     fn for_map(map:u32)->Self {
         let map=map.min(4);
         let points=std::array::from_fn(|i|map_point(map,i));
+        Self::with_points(map,points)
+    }
+    fn with_points(map:u32,points:[V;N])->Self {
         let d=points[1].sub(points[0]);
         Self{map,surface:0,boost_ticks:0,points,p:points[0],v:V::default(),yaw:d.x.atan2(d.z),ticks:0,checkpoint:0,
           progress:0.0,started:false,finished:false,offroad:false,steer:0.0}
@@ -121,7 +124,7 @@ impl Sim {
     }
 }
 thread_local! { static SIM:RefCell<Sim>=RefCell::new(Sim::new()); }
-#[no_mangle] pub extern "C" fn reset(){ SIM.with(|s| {let map=s.borrow().map; *s.borrow_mut()=Sim::for_map(map);}); }
+#[no_mangle] pub extern "C" fn reset(){ SIM.with(|s| {let (map,points)={let current=s.borrow();(current.map,current.points)}; *s.borrow_mut()=Sim::with_points(map,points);}); }
 #[no_mangle] pub extern "C" fn respawn(){ SIM.with(|s| {let mut s=s.borrow_mut();if !s.finished{s.respawn();}}); }
 #[no_mangle] pub extern "C" fn step(g:f32,b:f32,t:f32){
     if g.is_finite()&&b.is_finite()&&t.is_finite(){ SIM.with(|s|s.borrow_mut().step(g,b,t)); }
@@ -137,6 +140,16 @@ thread_local! { static SIM:RefCell<Sim>=RefCell::new(Sim::new()); }
 #[no_mangle] pub extern "C" fn track_z(i:u32)->f32{SIM.with(|s|s.borrow().points[i as usize%N].z)}
 #[no_mangle] pub extern "C" fn select_track(map:u32){SIM.with(|s|*s.borrow_mut()=Sim::for_map(map));}
 #[no_mangle] pub extern "C" fn track_surface(i:u32)->u32{SIM.with(|s|surface(s.borrow().map,i as usize))}
+thread_local! { static CUSTOM:RefCell<[V;N]>=RefCell::new([V::default();N]); }
+#[no_mangle] pub extern "C" fn custom_point(i:u32,x:f32,z:f32)->u32 {
+    if i as usize>=N || !x.is_finite() || !z.is_finite() || x.abs()>165. || z.abs()>165. {return 0}
+    CUSTOM.with(|p|p.borrow_mut()[i as usize]=V::new(x,z));1
+}
+#[no_mangle] pub extern "C" fn custom_commit()->u32 {
+    let points=CUSTOM.with(|p|*p.borrow());
+    for i in 0..N { let d=points[i].sub(points[(i+1)%N]).len();if !(0.5..=15.0).contains(&d){return 0} }
+    SIM.with(|s|*s.borrow_mut()=Sim::with_points(5,points));1
+}
 #[cfg(test)]
 mod tests {
     use super::*;

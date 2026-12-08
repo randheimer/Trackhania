@@ -3,8 +3,8 @@ export type Pose=[number,number,number];
 export type Sample=[number,number,number,number];
 export type RecordData={ticks:number,samples:Sample[]};
 const LIMIT=7200;
-const key=(map:number)=>"trackhania:physics-2:"+map;
-export function loadRecord(map:number):RecordData|null{
+const key=(map:number|string)=>"trackhania:physics-2:"+map;
+export function loadRecord(map:number|string):RecordData|null{
  try{
   const v=JSON.parse(localStorage.getItem(key(map))??"null") as RecordData|null;
   if(!v||!Number.isInteger(v.ticks)||v.ticks<=0||!Array.isArray(v.samples)||v.samples.length>LIMIT)return null;
@@ -12,7 +12,7 @@ export function loadRecord(map:number):RecordData|null{
   return v;
  }catch{return null;}
 }
-export function saveRecord(map:number,v:RecordData){try{localStorage.setItem(key(map),JSON.stringify(v));}catch{/* Session best remains available. */}}
+export function saveRecord(map:number|string,v:RecordData){try{localStorage.setItem(key(map),JSON.stringify(v));}catch{/* Session best remains available. */}}
 export class Recorder{
  samples:Sample[]=[];private overflow=false;
  add(tick:number,x:number,z:number,yaw:number,force=false){
