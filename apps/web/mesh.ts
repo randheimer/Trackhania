@@ -14,8 +14,8 @@ export class Mesh{
   this.quad(c,d,i,g,shade(.75));this.quad(d,a,e,i,shade(.83));this.quad(d,c,b,a,shade(.5));
  }
 }
-export function makeTrack(points:Vec[]):Mesh{
- const m=new Mesh();m.quad([-170,-.15,-170],[170,-.15,-170],[170,-.15,170],[-170,-.15,170],[.20,.43,.20]);
+export function makeTrack(points:Vec[],surfaces:number[]):Mesh{
+ const m=new Mesh();m.quad([-210,-.15,-210],[210,-.15,-210],[210,-.15,210],[-210,-.15,210],[.20,.43,.20]);
  const n=points.length;
  const edge=(i:number,offset:number,y:number):Vec=>{
   const p=points[(i+n)%n],a=points[(i+n-1)%n],b=points[(i+1)%n];
@@ -24,7 +24,13 @@ export function makeTrack(points:Vec[]):Mesh{
  };
  for(let i=0;i<n;i++){
   const j=(i+1)%n;
-  m.quad(edge(i,-8,0),edge(i,8,0),edge(j,8,0),edge(j,-8,0),[.25,.28,.32]);
+  const surface=surfaces[i]??0;
+  const road:Color=surface===1?[.57,.33,.15]:surface===2?[.48,.76,.88]:surface===3?[.12,.33,.40]:[.25,.28,.32];
+  m.quad(edge(i,-8,0),edge(i,8,0),edge(j,8,0),edge(j,-8,0),road);
+  if(surface===3){
+   m.quad(edge(i,-6,.018),edge(i,6,.018),edge(j,6,.018),edge(j,-6,.018),[.95,.58,.08]);
+   m.tri(edge(i,-3,.03),edge(i,3,.03),edge(j,0,.03),[.97,.98,.85]);
+  }
   const curb:Color=i%2?[.85,.88,.90]:[.8,.10,.12];
   for(const s of [-1,1]){
     m.quad(edge(i,s*7.4,.025),edge(i,s*8,.025),edge(j,s*8,.025),edge(j,s*7.4,.025),curb);
@@ -44,15 +50,15 @@ export function makeTrack(points:Vec[]):Mesh{
  }
  for(let i=0;i<24;i++){
   const a=i/24*Math.PI*2;
-  m.box(Math.cos(a)*110,0,Math.sin(a)*95,3,7,3,[.55,.62,.7]);
+  m.box(Math.cos(a)*185,0,Math.sin(a)*160,3,7,3,[.55,.62,.7]);
   m.box(Math.cos(a)*110,7,Math.sin(a)*95,4,.4,4,[.85,.92,.95]);
  }
  return m;
 }
-export function makeCar(x:number,z:number,yaw:number):Mesh{
+export function makeCar(x:number,z:number,yaw:number,ghost=false):Mesh{
  const m=new Mesh(),co=Math.cos(yaw),si=Math.sin(yaw);
  const part=(a:number,y:number,b:number,w:number,h:number,l:number,c:Color)=>{
-   m.box(x+a*co+b*si,y,z-a*si+b*co,w,h,l,c,yaw);
+   m.box(x+a*co+b*si,y,z-a*si+b*co,w,h,l,ghost?[.34,.83,.94]:c,yaw);
  };
  part(0,.15,0,1.25,.48,2.7,[.12,.52,.94]);
  part(0,.42,-.22,.7,.45,.95,[.07,.15,.25]);

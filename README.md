@@ -16,9 +16,9 @@ WASD/arrows, Space brake, R restart, Backspace checkpoint respawn, C chase camer
 
 ## Scope and verification
 
-Rust/WASM fixed 120 Hz planar arcade vehicle simulation, native WebGPU stadium and vehicle, one procedural closed circuit, interpolated snapshots, local best, ordered checkpoints, HUD, pause and restart. Bun local server serves only the explicit assets.
+Rust/WASM fixed 120 Hz planar arcade vehicle simulation, native WebGPU stadium and vehicle, five procedural closed circuits with asphalt, dirt, ice and boost pads, interpolated snapshots, per-track local best, provisional medals, cosmetic best-run ghost, ordered checkpoints, HUD, pause and restart. Bun local server serves only the explicit assets.
 
-This is a prototype: no Rapier chassis, suspension, vertical terrain, loops, ghosts, worker, editor, IndexedDB, online multiplayer or hardware performance claims yet. Track boundaries are soft grass/automatic recovery; no physical guardrails. Camera and handling require browser playtesting. Physics is on the main thread for this slice, not yet allocation-optimized. Dependency lockfiles and browser E2E are pending. CI builds/tests and smoke-tests the WASM/server, not actual GPU gameplay.
+This is a prototype: no Rapier chassis, suspension, vertical terrain, loops, verified input replays, worker, editor, IndexedDB, online multiplayer or hardware performance claims yet. Track boundaries are soft grass/automatic recovery; no physical guardrails. Camera and handling require browser playtesting. Physics is on the main thread for this slice, not yet allocation-optimized. Dependency lockfiles and browser E2E are pending. CI is manual-only at the user's request. This update was not built or tested. Medal thresholds are provisional; track selection, ghost playback and surface tuning await gameplay verification.
 
 ```sh
 bun run check

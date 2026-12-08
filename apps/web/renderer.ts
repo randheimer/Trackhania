@@ -1,6 +1,7 @@
 import {camera,type Vec} from "./math";
 import {makeTrack,makeCar} from "./mesh";
-export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[]){
+import type {Pose} from "./replay";
+export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[],surfaces:number[]){
  if(!navigator.gpu)throw new Error("WebGPU nicht verfügbar. Verwende einen unterstützten Browser.");
  const adapter=await navigator.gpu.requestAdapter();
  if(!adapter)throw new Error("Keine WebGPU-Grafikkarte verfügbar.");
@@ -17,14 +18,26 @@ export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[]){
  const pipeline=device.createRenderPipeline({layout:"auto",vertex:{module:shader,entryPoint:"vs",buffers:[{arrayStride:24,attributes:[{shaderLocation:0,offset:0,format:"float32x3"},{shaderLocation:1,offset:12,format:"float32x3"}]}]},fragment:{module:shader,entryPoint:"fs",targets:[{format}]},primitive:{topology:"triangle-list"},depthStencil:{format:"depth24plus",depthWriteEnabled:true,depthCompare:"less"}});
  const uniform=device.createBuffer({size:64,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
  const group=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:uniform}}]});
- const track=new Float32Array(makeTrack(points).data);
- const staticBuf=device.createBuffer({size:track.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
+ let track=new Float32Array(makeTrack(points,surfaces).data);
+ let staticBuf=device.createBuffer({size:track.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
  device.queue.writeBuffer(staticBuf,0,track);
  const dynamic=device.createBuffer({size:65536,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
+ const carBase=new Float32Array(makeCar(0,0,0).data),ghostBase=new Float32Array(makeCar(0,0,0,true).data);
+ const carData=new Float32Array(carBase.length),ghostData=new Float32Array(ghostBase.length);
+ const ghostBuf=device.createBuffer({size:ghostData.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
+ const transform=(base:Float32Array,out:Float32Array,x:number,z:number,yaw:number)=>{
+  const co=Math.cos(yaw),si=Math.sin(yaw);
+  for(let i=0;i<base.length;i+=6){out[i]=x+base[i]*co+base[i+2]*si;out[i+1]=base[i+1];out[i+2]=z-base[i]*si+base[i+2]*co;out[i+3]=base[i+3];out[i+4]=base[i+4];out[i+5]=base[i+5];}
+ };
  let depth:GPUTexture|undefined;
  let eye:Vec|undefined;let lost=false;
  void device.lost.then(()=>{lost=true;document.querySelector("#message")!.textContent="Grafikgerät verloren. Bitte Seite neu laden.";});
- return {resetCamera(){eye=undefined;},draw(x:number,z:number,yaw:number,speed:number,dt:number,close:boolean){
+ return {setTrack(p:Vec[],s:number[]){
+  const data=new Float32Array(makeTrack(p,s).data);
+  const next=device.createBuffer({size:data.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
+  device.queue.writeBuffer(next,0,data);const old=staticBuf;staticBuf=next;track=data;
+  void device.queue.onSubmittedWorkDone().then(()=>old.destroy());eye=undefined;
+ },resetCamera(){eye=undefined;},draw(x:number,z:number,yaw:number,speed:number,dt:number,close:boolean,ghost?:Pose){
   if(lost)return;
   const scale=Math.min(devicePixelRatio,1.5);
   const w=Math.min(device.limits.maxTextureDimension2D,Math.max(1,Math.floor(canvas.clientWidth*scale))),h=Math.min(device.limits.maxTextureDimension2D,Math.max(1,Math.floor(canvas.clientHeight*scale)));
@@ -34,10 +47,11 @@ export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[]){
   if(!eye)eye=targetEye;else {const a=1-Math.exp(-dt*12);for(let i=0;i<3;i++)eye[i]+=(targetEye[i]-eye[i])*a;}
   const vp=camera(eye,[x+dx*8,1.15,z+dz*8],w/h,1.05+Math.min(speed/350,.8)*.16);
   device.queue.writeBuffer(uniform,0,vp as Float32Array<ArrayBuffer>);
-  const car=new Float32Array(makeCar(x,z,yaw).data);device.queue.writeBuffer(dynamic,0,car);
+  transform(carBase,carData,x,z,yaw);device.queue.writeBuffer(dynamic,0,carData);
+  if(ghost){transform(ghostBase,ghostData,...ghost);device.queue.writeBuffer(ghostBuf,0,ghostData);}
   const encoder=device.createCommandEncoder();
   const pass=encoder.beginRenderPass({colorAttachments:[{view:ctx.getCurrentTexture().createView(),clearValue:{r:.35,g:.65,b:.88,a:1},loadOp:"clear",storeOp:"store"}],depthStencilAttachment:{view:depth.createView(),depthClearValue:1,depthLoadOp:"clear",depthStoreOp:"discard"}});
   pass.setPipeline(pipeline);pass.setBindGroup(0,group);pass.setVertexBuffer(0,staticBuf);pass.draw(track.length/6);
-  pass.setVertexBuffer(0,dynamic);pass.draw(car.length/6);pass.end();device.queue.submit([encoder.finish()]);
+  pass.setVertexBuffer(0,dynamic);pass.draw(carData.length/6);if(ghost){pass.setVertexBuffer(0,ghostBuf);pass.draw(ghostData.length/6);}pass.end();device.queue.submit([encoder.finish()]);
  }};
 }
