@@ -79,3 +79,6 @@ Bundled CC BY-SA 3.0 Ferrari 458 and F430 GT recording-derived engine loops at m
 
 ## Contact and suspension
 Continuous swept capsule contact (including segment endpoints), iterative earliest impact and remaining-motion clipping against visible rail centerlines. Four contact-sampled, damped wheel suspension offsets from road geometry and airborne state drive wheel articulation in the GPU shader. Arcade chassis remains planar with vertical ballistic motion; the springs do not yet apply rigid-body forces and the suspension arms are static. Full Rapier contact and inversion remain open. Local PB namespace is now physics-5. No tests/builds.
+
+## Formula car asset
+Original Blender 5.3 formula-style model with separate tire/rim/spoke components, sculpted monocoque, cambered wings, halo, driver and suspension detail. High and low GLB exports and editable .blend source are versioned. The game loads equivalent Blender-exported native interleaved meshes for WebGPU, preserving wheel ranges and liveries. Low resolution selects the low-detail mesh; procedural fallback remains available if an asset cannot load. Offline cache includes both meshes. Blender export succeeded; game rendering/build not tested.
