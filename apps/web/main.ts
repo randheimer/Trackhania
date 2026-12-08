@@ -16,6 +16,7 @@ const el=(s:string)=>document.querySelector<HTMLElement>(s)!;
 const message=el("#message"),speedEl=el("#speed"),timeEl=el("#time"),cpEl=el("#cp"),bestEl=el("#best");
 const fmt=(ticks:number)=>{const ms=Math.floor(ticks*1000/120),m=Math.floor(ms/60000),s=Math.floor(ms/1000)%60;return String(m).padStart(2,"0")+":"+String(s).padStart(2,"0")+"."+String(ms%1000).padStart(3,"0");};
 async function main(){
+ window.addEventListener("trackhania-storage",e=>{el("#storage-status").textContent="Speicher: "+(e as CustomEvent<string>).detail;});
  const storageMode=await initStorage();el("#storage-status").textContent="Speicher: "+storageMode;
  if("serviceWorker" in navigator&&isSecureContext){void navigator.serviceWorker.register("/sw.js").then(async r=>{await navigator.serviceWorker.ready;el("#offline-status").textContent="Offline-Cache bereit";if(r.waiting)el("#offline-status").textContent="Update bereit · alle Spieltabs schließen";}).catch(()=>{el("#offline-status").textContent="Offline-Cache nicht verfügbar";});}
  const response=await fetch("/sim.wasm");if(!response.ok)throw new Error("WASM konnte nicht geladen werden.");

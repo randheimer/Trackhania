@@ -12,5 +12,5 @@ if(!bundle.success){for(const log of bundle.logs)console.error(log);process.exit
 
 // Hash actual built assets; update caches atomically after successful precache.
 const assets=["/index.html","/main.js","/style.css","/sim.wasm"];for(const p of ["/audio/engine-low.wav","/audio/engine-mid.wav","/audio/engine-high.wav"])if(await Bun.file("dist"+p).exists())assets.push(p);
-const hash=new Bun.CryptoHasher("sha256");for(const p of assets){hash.update(p);hash.update(new Uint8Array(await Bun.file("dist"+p).arrayBuffer()));}const version=hash.digest("hex").slice(0,24);
-const worker=await Bun.file("apps/web/sw.template.js").text();await Bun.write("dist/sw.js",worker.replace("__BUILD__",version).replace("__ASSETS__",JSON.stringify(assets)));
+const worker=await Bun.file("apps/web/sw.template.js").text();const hash=new Bun.CryptoHasher("sha256");hash.update(worker);for(const p of assets){hash.update(p);hash.update(new Uint8Array(await Bun.file("dist"+p).arrayBuffer()));}const version=hash.digest("hex").slice(0,24);
+await Bun.write("dist/sw.js",worker.replace("__BUILD__",version).replace("__ASSETS__",JSON.stringify(assets)));
