@@ -15,8 +15,8 @@ export class Mesh{
   this.quad(c,d,i,g,shade(.75));this.quad(d,a,e,i,shade(.83));this.quad(d,c,b,a,shade(.5));
  }
 }
-export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],closed=false,rails:boolean[]=[]):Mesh{
- const m=new Mesh();m.quad([-250,-.15,-250],[250,-.15,-250],[250,-.15,250],[-250,-.15,250],[.20,.43,.20]);
+export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],closed=false,rails:boolean[]=[],theme=0):Mesh{
+ const m=new Mesh();const palette:Color[]=[[.20,.43,.20],[.36,.40,.22],[.30,.42,.48],[.38,.29,.21],[.24,.32,.28]];const themeId=theme%palette.length;m.quad([-250,-.15,-250],[250,-.15,-250],[250,-.15,250],[-250,-.15,250],palette[themeId]);
  const n=points.length;
  const edge=(i:number,offset:number,y:number):Vec=>{
   const p=points[i],a=points[closed?(i+n-1)%n:Math.max(0,i-1)],b=points[closed?(i+1)%n:Math.min(n-1,i+1)];
@@ -83,7 +83,7 @@ export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],close
   m.box(x,-.1,z,35,3,13,[.34,.37,.40],rot);
   for(let k=0;k<5;k++){
    const r=238+k*1.25;
-   m.box(Math.cos(a)*r,3+k*.8,Math.sin(a)*r,34,.8,13-k*1.7,k%2?[.27,.32,.39]:[.40,.43,.47],rot);
+   m.box(Math.cos(a)*r,3+k*.8,Math.sin(a)*r,34,.8,13-k*1.7,k%2?palette[themeId]:[.40,.43,.47],rot);
   }
   m.box(x,8.5,z,35,.4,9,[.48,.52,.56],rot);
   if(i%4===0){

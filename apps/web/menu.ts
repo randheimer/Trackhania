@@ -3,7 +3,7 @@ import {tracks,medalFor} from "./tracks";
 import {loadRecord} from "./replay";
 import type {Vec} from "./math";
 type Page="home"|"solo"|"online"|"records";
-type Hooks={choose:(i:number)=>void;resume:()=>void;editor:()=>void;settings:()=>void;join:(room:string,name:string,map:number)=>void;leave:()=>void;ready:()=>void;start:()=>void;setMap:(i:number)=>void;returnLobby:()=>void;watch:(i:number)=>void};
+type Hooks={choose:(i:number)=>void;resume:()=>void;editor:()=>void;settings:()=>void;join:(room:string,name:string,map:number)=>void;leave:()=>void;ready:()=>void;start:()=>void;setMap:(i:number)=>void;returnLobby:()=>void;watch:(i:number)=>void;preview:(i:number)=>Promise<ImageData>};
 type Preview={points:Vec[];gaps:boolean[]};
 const q=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!;
 const svgNS="http://www.w3.org/2000/svg";
@@ -26,8 +26,11 @@ export function setupMenu(previews:Preview[],h:Hooks){
  const room=q<HTMLInputElement>("#room-code"),name=q<HTMLInputElement>("#player-name"),onlineMap=q<HTMLSelectElement>("#online-track");
  try{name.value=storage.getItem("trackhania:player")??"";}catch{}
  tracks.forEach((t,i)=>onlineMap.add(new Option(String(i+1).padStart(2,"0")+" · "+t.name,String(i))));
+ const observer=new IntersectionObserver(entries=>{for(const entry of entries){if(!entry.isIntersecting)continue;const host=entry.target as HTMLElement;observer.unobserve(host);const i=Number(host.dataset.previewId);void h.preview(i).then(image=>{if(!host.isConnected||host.dataset.previewId!==String(i))return;const c=document.createElement("canvas");c.width=image.width;c.height=image.height;c.className="render-preview";c.setAttribute("aria-label","3D-Streckenvorschau");c.getContext("2d")?.putImageData(image,0,0);host.querySelector("svg")?.replaceWith(c);}).catch(()=>{});}});
+ const showPreview=(host:HTMLElement,i:number)=>{host.dataset.previewId=String(i);host.append(preview(previews[i]));observer.observe(host);};
  const refresh=()=>{
-  const t=tracks[selected];hero.replaceChildren(preview(previews[selected]));
+  observer.disconnect();
+  const t=tracks[selected];hero.replaceChildren();showPreview(hero,selected);
   q("#featured-name").textContent=String(selected+1).padStart(2,"0")+" / "+t.name;
   q("#featured-type").textContent=t.group+" · "+t.difficulty;
   const records=tracks.map((_,i)=>loadRecord(i));
@@ -37,7 +40,7 @@ export function setupMenu(previews:Preview[],h:Hooks){
   tracks.forEach((track,i)=>{
    if(tier!=="Alle"&&tier!==track.group)return;if(series==="1"&&i>=25||series==="2"&&i<25)return;
    const b=document.createElement("button");b.className="course-card";b.type="button";b.dataset.tier=track.group;
-   const top=document.createElement("div");top.className="course-preview";top.append(preview(previews[i]));
+   const top=document.createElement("div");top.className="course-preview";showPreview(top,i);
    const index=document.createElement("span");index.className="course-index";index.textContent=String(i+1).padStart(2,"0");top.append(index);
    const desc=document.createElement("div");desc.className="course-desc";const title=document.createElement("strong");title.textContent=track.name;const meta=document.createElement("small");meta.textContent=track.difficulty;
    const pb=document.createElement("span");pb.className="course-pb";pb.textContent=records[i]?time(records[i]!.ticks)+" · "+medalFor(i,records[i]!.ticks):"Noch keine Zeit";
