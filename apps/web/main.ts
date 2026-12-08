@@ -68,7 +68,7 @@ async function main(){
  },p=>renderer.renderPreview(-1,p.points,p.surfaces,p.points.map(()=>false),p.points.map(()=>true),roadFrames(p.points,p.banks,true),true));
  const settings=document.querySelector<HTMLDialogElement>("#settings")!;
  const controls=new Controls(el("#bindings"));setupLiveries(el("#liveries"),i=>renderer.setLivery(i));settings.addEventListener("close",()=>controls.cancel());
- addEventListener("keydown",e=>{if(settings.open)controls.capture(e);},{capture:true});
+ window.addEventListener("keydown",e=>{if(settings.open)controls.capture(e);},{capture:true});
  const audio=new EngineAudio();
  const quality=document.querySelector<HTMLSelectElement>("#quality")!,volume=document.querySelector<HTMLInputElement>("#volume")!;
  const updateSettings=()=>{renderer.setQuality(Number(quality.value));audio.setVolume(Number(volume.value)/100);try{storage.setItem("trackhania:settings",JSON.stringify({quality:quality.value,volume:volume.value,ghost:ghostToggle.checked}));}catch{}};
@@ -91,8 +91,8 @@ async function main(){
   start(){network.command({type:"start"});},
   returnLobby(){network.command({type:"lobby"});},
   setMap(i){network.command({type:"map",map:i});},
-  join(room,name,mapIndex,spectator){
-   enableAudio();network.connect(room,name,mapIndex,m=>{
+  join(room,name,mapIndex,spectator,existingOnly){
+   enableAudio();return network.connect(room,name,mapIndex,m=>{
     if(m.type==="reconnecting"){inLobby=true;paused=true;held.clear();acc=0;menu.showOnline();menu.setOnline(m.message??"Wiederverbindung…",[],false);menu.setReconnecting(true);return;}
     menu.setReconnecting(false);
     if(m.type==="joined"&&m.running&&m.resumed&&!m.spectator&&raceStart&&map===m.map){inLobby=false;paused=false;menu.hide();raceStart=m.startAt??raceStart;raceEnd=m.endAt??raceEnd;}
@@ -101,15 +101,32 @@ async function main(){
     if(m.type==="closed"){spectating=false;inLobby=true;raceStart=0;raceEnd=0;onlineFinished=false;paused=true;held.clear();acc=0;menu.showOnline();}
     menu.setOnline(m.message??(m.type==="results"?"Runde beendet · serverseitig validierte Zeiten":network.connected()?"Raum "+room:"Verbindung wird aufgebaut…"),network.names(),network.connected());menu.setLobby(network.lobby());
     el("#online-hud").textContent=network.names().length+" Fahrer · "+room;el("#online-hud").hidden=!network.connected();
-   },spectator);
+   },spectator,existingOnly);
   }
  });
+ const invitationAdapter={
+  game:"trackhania",
+  currentRoom:()=>network.currentRoom(),
+  async joinRoom(code:string){
+   if(typeof code!=="string")return false;
+   if(network.currentRoom()===code.trim().toUpperCase())return true;
+   return menu.joinInvitation(code);
+  }
+ };
+ Object.assign(window,{gridGame:invitationAdapter});
+ window.dispatchEvent(new Event("grid-game-ready"));
+ const portalTarget=new URL(location.href);
+ const invitedRoom=portalTarget.searchParams.get("portalRoom");
+ if(invitedRoom!==null){
+  portalTarget.searchParams.delete("portalRoom");history.replaceState(history.state,"",portalTarget);
+  void invitationAdapter.joinRoom(invitedRoom);
+ }
  paused=true;
  el("#menu-open").addEventListener("click",()=>{held.clear();acc=0;paused=true;menu.show();});
  // Audio unlock is retried on actual user gestures (not just one global click).
  addEventListener("pointerdown",enableAudio);
  el("#restart").addEventListener("click",()=>{if(!inLobby&&!raceStart)reset();});
- addEventListener("keydown",e=>{
+ window.addEventListener("keydown",e=>{
   if(playback.active()){if(e.code==="Escape"){e.preventDefault();playback.stop();}return;}
   if(editor.open||settings.open||e.target instanceof HTMLSelectElement||e.target instanceof HTMLInputElement||(!controls.accepts(e.code)&&e.code!=="Escape"))return;
   if(menu.isOpen()){if(e.code==="Escape"&&!inLobby&&!e.repeat&&!el("#resume-tile").hidden){menu.hide();paused=false;held.clear();acc=0;enableAudio();e.preventDefault();}return;}e.preventDefault();held.add(e.code);if(e.repeat)return;
@@ -118,7 +135,7 @@ async function main(){
   if(controls.matches("camera",e.code)){close=!close;renderer.resetCamera();}
   if(e.code==="Escape"){paused=true;held.clear();acc=0;menu.show();}
  });
- addEventListener("keyup",e=>held.delete(e.code));
+ window.addEventListener("keyup",e=>held.delete(e.code));
  const pause=()=>{if(playback.active())return;held.clear();paused=true;acc=0;if(!menu.isOpen()&&!editor.open&&!settings.open)menu.show();};
  for(const dialog of [editor,settings]){dialog.addEventListener("close",()=>{held.clear();acc=0;last=performance.now();});}
  el("#editor-open").addEventListener("click",()=>{held.clear();acc=0;});

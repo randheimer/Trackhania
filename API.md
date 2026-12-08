@@ -1,0 +1,8 @@
+# Trackhania – lokale Portal-API
+
+Trackhania läuft lokal auf `127.0.0.1:4174`, das Portal auf `127.0.0.1:4170`. Starte den Spielserver mit Bun, `PORT=4174`, `PORTAL_ORIGIN=http://127.0.0.1:4170` und demselben serverseitigen `PORTAL_INTERNAL_TOKEN` wie das Portal. Ohne Token bleibt Trackhania eigenständig und behält seine manuelle Namenseingabe.
+
+- Browser: `GET /api/portal/identity` provisioniert bei Bedarf einen Gast und liefert nur Anzeigename/Kontotyp (keine ID oder Geheimnisse). Die Sitzung kommt aus dem HttpOnly-Cookie. Das Spiel prüft die Identität erneut beim WebSocket-Upgrade über `GET /api/internal/identity` am Portal.
+- Launcher/F1: Nach `grid-game-ready` (Event an `window`) ist `window.gridGame` verfügbar: `game: "trackhania"`, `currentRoom(): string | null`, `joinRoom(code: string): Promise<boolean>`. Ein Raumcode wird nur gemeldet, wenn der Spielserver den Beitritt bestätigt hat.
+- Cross-Game: Nach Annahme der Einladung kann der Launcher zu `/?portalRoom=CODE` navigieren. Trackhania liest einen Raumcode (1–16 Zeichen, A–Z, 0–9, Unterstrich oder Bindestrich), entfernt den Parameter aus dem Verlauf und verwendet dieselbe verifizierte WebSocket-Verbindung. Diese Einladung erstellt keinen neuen Raum, falls der Zielraum fehlt. Bei einem bereits gestarteten Rennen gilt die bestehende Zuschauerregel.
+- Lokal prüfen: `bun run check`, `bun run build`, `bun scripts/test-portal.ts <absoluter Pfad zu portal-preview>`.
