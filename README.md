@@ -40,3 +40,6 @@ bun run check
 cargo test --workspace
 bun run build
 ```
+
+## Controls, garage and rooms
+Keyboard bindings, gamepad axis/buttons and deadzone are editable and stored locally. Seven original paint palettes alter vehicle visuals only. Private rooms now have host ownership, ready status, host-only map selection and host-triggered start after all members are ready. Host migration on departure. Start is a casual event, not yet clock-synchronized or server-validated. No build or test run for this update.

@@ -2,7 +2,7 @@ import {tracks,medalFor} from "./tracks";
 import {loadRecord} from "./replay";
 import type {Vec} from "./math";
 type Page="home"|"solo"|"online"|"records";
-type Hooks={choose:(i:number)=>void;resume:()=>void;editor:()=>void;settings:()=>void;join:(room:string,name:string,map:number)=>void;leave:()=>void};
+type Hooks={choose:(i:number)=>void;resume:()=>void;editor:()=>void;settings:()=>void;join:(room:string,name:string,map:number)=>void;leave:()=>void;ready:()=>void;start:()=>void;setMap:(i:number)=>void};
 type Preview={points:Vec[];gaps:boolean[]};
 const q=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!;
 const svgNS="http://www.w3.org/2000/svg";
@@ -60,6 +60,7 @@ export function setupMenu(previews:Preview[],h:Hooks){
  q("#resume-tile").addEventListener("click",()=>{h.resume();hide();});
  q("#join-room").addEventListener("click",()=>{const player=name.value.trim();if(!player||!/^[A-Za-z0-9_-]{1,16}$/.test(room.value.trim())){q("#online-status").textContent="Name und Raumcode (1–16 Zeichen, A–Z, 0–9, _ oder -) eingeben.";return;}try{localStorage.setItem("trackhania:player",player);}catch{}q("#online-status").textContent="Verbinde…";h.join(room.value.trim().toUpperCase(),player,Number(onlineMap.value));});
  q("#leave-room").addEventListener("click",h.leave);
+ q("#ready-room").addEventListener("click",h.ready);q("#start-room").addEventListener("click",h.start);onlineMap.addEventListener("change",()=>{if(online)h.setMap(Number(onlineMap.value));});
  show();
- return {show,hide,isOpen:()=>!root.hidden,setSelected(i:number){if(tracks[i])selected=i;},markStarted(){started=true;},setOnline(status:string,players:string[],connected:boolean){online=connected;q("#online-status").textContent=status;q("#room-players").replaceChildren(...players.map(p=>{const el=document.createElement("li");el.textContent=p;return el;}));q<HTMLButtonElement>("#leave-room").hidden=!online;},page:()=>page};
+ return {show,hide,showOnline(){root.hidden=false;document.body.classList.add("menu-open");showPage("online");},setLobby(s:{connected:boolean;host:boolean;ready:boolean;running:boolean;allReady:boolean;map:number;players:string[]}){q("#room-actions").hidden=!s.connected||s.running;q<HTMLButtonElement>("#ready-room").textContent=s.ready?"Nicht bereit":"Bereit";q<HTMLButtonElement>("#start-room").hidden=!s.host;q<HTMLButtonElement>("#start-room").disabled=!s.allReady;onlineMap.disabled=s.connected&&(!s.host||s.running);if(s.connected)onlineMap.value=String(s.map);q("#room-players").replaceChildren(...s.players.map(p=>{const el=document.createElement("li");el.textContent=p;return el;}));q<HTMLButtonElement>("#join-room").disabled=s.connected;},isOpen:()=>!root.hidden,setSelected(i:number){if(tracks[i])selected=i;},markStarted(){started=true;},setOnline(status:string,players:string[],connected:boolean){online=connected;q("#online-status").textContent=status;q("#room-players").replaceChildren(...players.map(p=>{const el=document.createElement("li");el.textContent=p;return el;}));q<HTMLButtonElement>("#leave-room").hidden=!online;if(!online){q("#room-actions").hidden=true;onlineMap.disabled=false;q<HTMLButtonElement>("#join-room").disabled=false;}},page:()=>page};
 }
