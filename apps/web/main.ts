@@ -9,6 +9,7 @@ import {setupMenu} from "./menu";
 import {Network} from "./network";
 import {Controls} from "./controls";
 import {setupLiveries} from "./liveries";
+import {Playback} from "./playback";
 type Sim={reset():void;respawn():void;step(g:number,b:number,s:number):void;state(i:number):number;track_x(i:number):number;track_z(i:number):number;track_y(i:number):number;track_gap(i:number):number;track_rail(i:number):number;select_track(i:number):void;track_surface(i:number):number;custom_point(i:number,x:number,z:number):number;custom_commit():number};
 const el=(s:string)=>document.querySelector<HTMLElement>(s)!;
 const message=el("#message"),speedEl=el("#speed"),timeEl=el("#time"),cpEl=el("#cp"),bestEl=el("#best");
@@ -63,23 +64,25 @@ async function main(){
  el("#settings-close").addEventListener("click",()=>settings.close());
  const enableAudio=()=>{void audio.enable().catch(()=>{el("#audio-status").textContent="Audio konnte nicht aktiviert werden.";});};
  el("#audio-enable").addEventListener("click",enableAudio);
- const network=new Network();let inLobby=false;
+ const network=new Network();let inLobby=false;let raceStart=0,raceEnd=0,onlineFinished=false;
+ const playback=new Playback(()=>{paused=true;held.clear();acc=0;menu.showRecords();},()=>renderer.resetCamera());
  const menu=setupMenu(previews,{
+  watch(i){choose(i);menu.setSelected(i);paused=true;if(record)playback.start(record);},
   choose(i){choose(i);menu.setSelected(i);enableAudio();},
   resume(){if(inLobby)return;paused=false;held.clear();acc=0;enableAudio();},
-  editor(){if(network.connected()){network.close();inLobby=false;menu.setOnline("Nicht verbunden",[],false);el("#online-hud").hidden=true;}el("#editor-open").click();},
+  editor(){if(network.connected()){network.close();raceStart=0;raceEnd=0;onlineFinished=false;inLobby=false;menu.setOnline("Nicht verbunden",[],false);el("#online-hud").hidden=true;}el("#editor-open").click();},
   settings(){settings.showModal();enableAudio();},
-  leave(){inLobby=false;network.close();menu.setOnline("Nicht verbunden",[],false);el("#online-hud").hidden=true;},
+  leave(){inLobby=false;raceStart=0;raceEnd=0;onlineFinished=false;network.close();menu.setOnline("Nicht verbunden",[],false);el("#online-hud").hidden=true;},
   ready(){network.command({type:"ready",ready:!network.lobby().ready});},
   start(){network.command({type:"start"});},
   returnLobby(){network.command({type:"lobby"});},
   setMap(i){network.command({type:"map",map:i});},
   join(room,name,mapIndex){
    enableAudio();network.connect(room,name,mapIndex,m=>{
-    if(m.type==="joined"||m.type==="lobby"){inLobby=true;paused=true;held.clear();acc=0;menu.showOnline();}
-    if(m.type==="start"&&typeof m.map==="number"){inLobby=false;choose(m.map);menu.setSelected(m.map);menu.markStarted();menu.hide();el("#online-hud").hidden=false;}
-    if(m.type==="closed"){inLobby=false;paused=true;menu.showOnline();}
-    menu.setOnline(m.message??(network.connected()?"Raum "+room:"Verbindung wird aufgebaut…"),network.names(),network.connected());menu.setLobby(network.lobby());
+    if(m.type==="joined"||m.type==="lobby"||m.type==="results"){inLobby=true;raceStart=0;raceEnd=0;onlineFinished=false;paused=true;held.clear();acc=0;menu.showOnline();}
+    if(m.type==="start"&&typeof m.map==="number"){inLobby=false;raceStart=m.startAt??network.serverTime();raceEnd=m.endAt??raceStart+180000;onlineFinished=false;choose(m.map);menu.setSelected(m.map);menu.markStarted();menu.hide();el("#online-hud").hidden=false;}
+    if(m.type==="closed"){inLobby=false;raceStart=0;raceEnd=0;paused=true;menu.showOnline();}
+    menu.setOnline(m.message??(m.type==="results"?"Runde beendet · Ergebnisse ungeprüft":network.connected()?"Raum "+room:"Verbindung wird aufgebaut…"),network.names(),network.connected());menu.setLobby(network.lobby());
     el("#online-hud").textContent=network.names().length+" Fahrer · "+room;el("#online-hud").hidden=!network.connected();
    });
   }
@@ -88,25 +91,29 @@ async function main(){
  el("#menu-open").addEventListener("click",()=>{held.clear();acc=0;paused=true;menu.show();});
  // Audio unlock is retried on actual user gestures (not just one global click).
  addEventListener("pointerdown",enableAudio);
- el("#restart").addEventListener("click",()=>{if(!inLobby)reset();});
+ el("#restart").addEventListener("click",()=>{if(!inLobby&&!raceStart)reset();});
  addEventListener("keydown",e=>{
+  if(playback.active()){if(e.code==="Escape"){e.preventDefault();playback.stop();}return;}
   if(editor.open||settings.open||e.target instanceof HTMLSelectElement||e.target instanceof HTMLInputElement||(!controls.accepts(e.code)&&e.code!=="Escape"))return;
   if(menu.isOpen()){if(e.code==="Escape"&&!inLobby&&!e.repeat&&!el("#resume-tile").hidden){menu.hide();paused=false;held.clear();acc=0;enableAudio();e.preventDefault();}return;}e.preventDefault();held.add(e.code);if(e.repeat)return;
-  if(controls.matches("restart",e.code))reset();
+  if(controls.matches("restart",e.code)&&!raceStart)reset();
   if(controls.matches("checkpoint",e.code)){sim.respawn();sync();}
   if(controls.matches("camera",e.code)){close=!close;renderer.resetCamera();}
   if(e.code==="Escape"){paused=true;held.clear();acc=0;menu.show();}
  });
  addEventListener("keyup",e=>held.delete(e.code));
- const pause=()=>{held.clear();paused=true;acc=0;if(!menu.isOpen()&&!editor.open&&!settings.open)menu.show();};
+ const pause=()=>{if(playback.active())return;held.clear();paused=true;acc=0;if(!menu.isOpen()&&!editor.open&&!settings.open)menu.show();};
  for(const dialog of [editor,settings]){dialog.addEventListener("close",()=>{held.clear();acc=0;last=performance.now();});}
  el("#editor-open").addEventListener("click",()=>{held.clear();acc=0;});
  addEventListener("blur",pause);document.addEventListener("visibilitychange",()=>{if(document.hidden)pause();});
  function frame(now:number){
   const dt=Math.max(0,(now-last)/1000);last=now;
   if(dt>.25){acc=0;held.clear();}
+  if(playback.active()){const r=playback.frame(dt);if(r){const [x,z,yaw,y,pitch]=r.pose;renderer.draw(x,z,yaw,r.kmh,Math.min(dt,.1),r.mode===1,undefined,y,pitch,[],0,0,r.mode===2);audio.update(0,0,0,false,false,false);}requestAnimationFrame(frame);return;}
   const {gas,brake,steer}=controls.input(held,navigator.getGamepads?.()[0]);
-  if(!inLobby&&!menu.isOpen()&&!paused&&!editor.open&&!settings.open){acc+=Math.min(dt,.1);let steps=0;while(acc>=1/120&&steps<12){
+  const until=raceStart?raceStart-network.serverTime():0;
+  const raceExpired=!!raceEnd&&network.serverTime()>=raceEnd;
+  if(!inLobby&&!menu.isOpen()&&!paused&&!editor.open&&!settings.open&&until<=0&&!raceExpired){acc+=Math.min(dt,.1);let steps=0;while(acc>=1/120&&steps<12){
    prev=curr;sim.step(gas,brake,steer);curr=snap();
    if(sim.state(4)>0&&!recorded)recorder.add(sim.state(4),curr[0],curr[1],curr[2],curr[4],curr[5],sim.state(6)>0);
    if(Math.hypot(curr[0]-prev[0],curr[1]-prev[1])>5){prev=curr.slice();renderer.resetCamera();}
@@ -115,18 +122,20 @@ async function main(){
   const alpha=paused||editor.open||settings.open?1:Math.min(1,acc*120);
   const yawDelta=Math.atan2(Math.sin(curr[2]-prev[2]),Math.cos(curr[2]-prev[2]));
   renderer.draw(prev[0]+(curr[0]-prev[0])*alpha,prev[1]+(curr[1]-prev[1])*alpha,prev[2]+yawDelta*alpha,curr[3],Math.min(dt,.1),close,ghostToggle.checked?poseAt(raceGhost,Math.max(0,sim.state(4)-1+alpha)):undefined,prev[4]+(curr[4]-prev[4])*alpha,prev[5]+(curr[5]-prev[5])*alpha,network.otherPoses(now),sim.state(14),!paused&&!menu.isOpen()&&!editor.open&&!settings.open&&!sim.state(6)?sim.state(16)*Math.min(dt,.1):0);
-  if(!menu.isOpen()&&network.connected())network.send([curr[0],curr[1],curr[2],curr[4],curr[5]]);
+  if(!menu.isOpen()&&network.connected()&&until<=0&&!raceExpired)network.send([curr[0],curr[1],curr[2],curr[4],curr[5]]);
   minimap.draw(curr[0],curr[1]);
   const ticks=sim.state(4),cp=sim.state(5),finished=sim.state(6)>0;
+  if(finished&&raceStart&&!onlineFinished){onlineFinished=true;network.finish();}
+  el("#restart").toggleAttribute("disabled",!!raceStart);
   nextButton.hidden=!(finished&&!network.connected()&&map!==CUSTOM&&map<tracks.length-1);
   if(cp>lastCP){for(let i=lastCP;i<Math.min(cp,4);i++)splits[i]=ticks;lastCP=cp;const ref=raceGhost?.splits?.[cp-1];const split=el("#split");if(typeof ref==="number"){const d=(ticks-ref)/120;split.textContent=(d>0?"+":d<0?"−":"±")+Math.abs(d).toFixed(3);split.dataset.delta=d>0?"slow":"fast";}else{split.textContent=cp===4?"ZIEL":fmt(ticks);split.dataset.delta="";}splitUntil=now+2800;}
   if(!finished&&now>splitUntil)el("#split").textContent="";
   const drive=drivetrain(curr[3],gas);el("#gear").textContent=String(drive.gear);const rpm=document.querySelector<HTMLProgressElement>("#rpm")!;rpm.value=drive.rpm;el("#tach-fill").setAttribute("stroke-dasharray",Math.min(100,drive.rpm/11800*100)+" 100");
   speedEl.textContent=String(Math.round(curr[3]));timeEl.textContent=fmt(ticks);cpEl.textContent=Math.min(3,cp)+" / 3";document.querySelectorAll(".gate-dots i").forEach((v,i)=>v.classList.toggle("passed",i<cp));
-  if(finished&&!recorded){recorded=true;if(!record||ticks<record.ticks){record={...recorder.finish(ticks),splits:splits.slice()};saveRecord(recordKey,record);updateBest();}}
+  if(finished&&!recorded){recorded=true;if(!raceStart&&(!record||ticks<record.ticks)){record={...recorder.finish(ticks),splits:splits.slice()};saveRecord(recordKey,record);updateBest();}}
   const boost=sim.state(9)>0;surfaceEl.textContent=boost?"TURBO":(["Asphalt","Erde","Eis","Turbo","Gras"][sim.state(8)]??"Asphalt");surfaceEl.classList.toggle("boost",boost);
   audio.update(curr[3],gas,steer,sim.state(8)!==0,boost,!menu.isOpen()&&!paused&&!editor.open&&!settings.open&&!finished&&!renderer.isLost());
-  message.textContent=renderer.isLost()?"Grafikgerät verloren. Bitte Seite neu laden.":paused?"Pause · Menü zum Fortsetzen":finished?"Ziel! "+fmt(ticks)+(map===CUSTOM?"":" · "+medalFor(map,ticks))+" · R für neuen Versuch":!ticks?"W / ↑ zum Starten":sim.state(15)>3?"Kontakt mit Leitplanke":sim.state(12)>0?"":sim.state(7)>0?"Abseits der Strecke":"";
+  message.textContent=renderer.isLost()?"Grafikgerät verloren. Bitte Seite neu laden.":until>0?String(Math.ceil(until/1000)):raceExpired?"Runde beendet":paused?"Pause · Menü zum Fortsetzen":finished?"Ziel! "+fmt(ticks)+(map===CUSTOM?"":" · "+medalFor(map,ticks))+" · R für neuen Versuch":!ticks?(raceStart?"LOS!":"W / ↑ zum Starten"):sim.state(15)>3?"Kontakt mit Leitplanke":sim.state(12)>0?"":sim.state(7)>0?"Abseits der Strecke":"";
   el("#audio-status").textContent=audio.status()==="recording"?"Motor: Aufnahme":audio.status()==="fallback"?"Motor: Offline-Ersatzsound":audio.status()==="loading"?"Motor: lädt…":"Audio beim Start aktivieren";
   requestAnimationFrame(frame);
  }

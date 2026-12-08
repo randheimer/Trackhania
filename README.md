@@ -43,3 +43,8 @@ bun run build
 
 ## Controls, garage and rooms
 Keyboard bindings, gamepad axis/buttons and deadzone are editable and stored locally. Seven original paint palettes alter vehicle visuals only. Private rooms now have host ownership, ready status, host-only map selection and host-triggered start after all members are ready. Host migration on departure. Start is a casual event, not yet clock-synchronized or server-validated. No build or test run for this update.
+
+## Multiplayer round protocol v1
+Server-scheduled 4-second start and 3-minute round, monotonic client clock offset estimated by ping RTT, casual finish arrival times and return to lobby. Pose updates use a 12-byte versioned quantized binary frame, suppress unchanged poses and drop backlogged pose sends. Lobby messages remain JSON. Results are unverified and cannot become local PBs; no anti-cheat or authoritative simulation yet. Full delta baselines and bandwidth measurement remain open. No build/test execution.
+
+Best-run replay viewer: play/pause, seek, 0.25x–2x speed, chase/close/overhead views and return to records. Recorded poses are cosmetic and do not verify race inputs. No build/test execution.
