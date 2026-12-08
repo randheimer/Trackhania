@@ -1,7 +1,8 @@
 import type {Vec} from "./math";
 type Color=Vec;
+export type WheelRange={start:number;end:number;x:number;y:number;z:number;radius:number;front:boolean};
 export class Mesh{
- data:number[]=[];
+ data:number[]=[];wheels:WheelRange[]=[];
  tri(a:Vec,b:Vec,c:Vec,col:Color){this.data.push(...a,...col,...b,...col,...c,...col);}
  quad(a:Vec,b:Vec,c:Vec,d:Vec,col:Color){this.tri(a,b,c,col);this.tri(a,c,d,col);}
  box(x:number,y:number,z:number,w:number,h:number,l:number,col:Color,angle=0){
@@ -14,7 +15,7 @@ export class Mesh{
   this.quad(c,d,i,g,shade(.75));this.quad(d,a,e,i,shade(.83));this.quad(d,c,b,a,shade(.5));
  }
 }
-export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],closed=false):Mesh{
+export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],closed=false,rails:boolean[]=[]):Mesh{
  const m=new Mesh();m.quad([-250,-.15,-250],[250,-.15,-250],[250,-.15,250],[-250,-.15,250],[.20,.43,.20]);
  const n=points.length;
  const edge=(i:number,offset:number,y:number):Vec=>{
@@ -40,6 +41,15 @@ export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],close
   for(const s of [-1,1]){
     m.quad(edge(i,s*7.4,.025),edge(i,s*8,.025),edge(j,s*8,.025),edge(j,s*7.4,.025),curb);
     m.quad(edge(i,s*8.1,.005),edge(i,s*8.25,.005),edge(j,s*8.25,.005),edge(j,s*8.1,.005),[.88,.9,.92]);
+  }
+  if(rails[i]){
+   for(const s of [-1,1]){
+    const inner=s*8.65,outer=s*8.88,c:Color=[.49,.53,.57],dark:Color=[.28,.31,.34];
+    m.quad(edge(i,inner,.40),edge(j,inner,.40),edge(j,inner,.88),edge(i,inner,.88),c);
+    m.quad(edge(i,outer,.40),edge(j,outer,.40),edge(j,outer,.88),edge(i,outer,.88),dark);
+    m.quad(edge(i,inner,.88),edge(j,inner,.88),edge(j,outer,.88),edge(i,outer,.88),[.67,.70,.72]);
+    if(i%2===0){const p=edge(i,s*8.80,0);m.box(p[0],p[1],p[2],.18,.92,.18,dark);}
+   }
   }
   if(surface===0){
    for(const s of [-1,1])m.quad(edge(i,s*2.7,.009),edge(i,s*3.1,.009),edge(j,s*3.1,.009),edge(j,s*2.7,.009),[.22,.24,.26]);
@@ -121,7 +131,10 @@ export function makeCar(x:number,z:number,yaw:number,ghost=false):Mesh{
   for(let i=0;i<side.data.length;i+=6)side.data[i]+=s*.64;m.data.push(...side.data);
   m.box(s*.68,.48,.17,.48,.07,.45,stripe);
   m.box(s*.64,.21,.30,.38,.20,.035,carbon);
-  tire(m,s*.99,1.28,.35,.29);tire(m,s*.99,-1.34,.38,.39);
+  for(const [z,r,w] of [[1.28,.35,.29],[-1.34,.38,.39]]){
+   const start=m.data.length;tire(m,s*.99,z,r,w);
+   m.wheels.push({start,end:m.data.length,x:s*.99,y:r+.035,z,radius:r,front:z>0});
+  }
   for(const zc of [1.28,-1.34])for(const offset of [-.30,.26]){
    tube(m,[s*.25,.43,zc+offset],[s*.86,.40,zc],.023,carbon,8);
    tube(m,[s*.30,.22,zc+offset],[s*.86,.31,zc],.024,carbon,8);
