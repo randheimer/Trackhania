@@ -1,25 +1,45 @@
+type Layer={source:AudioBufferSourceNode;gain:GainNode;center:number;peak:number};
+export function drivetrain(speed:number,gas:number){
+ const limits=[0,68,106,146,190,235,285,340,440];
+ let gear=1;while(gear<8&&speed>=limits[gear])gear++;
+ const t=Math.max(0,Math.min(1,(speed-limits[gear-1])/(limits[gear]-limits[gear-1])));
+ return {gear,rpm:Math.round(gear===1?1500+t*9700+gas*350:6500+t*5000)};
+}
 export class EngineAudio {
- private ctx?:AudioContext;private motor?:OscillatorNode;private harmonic?:OscillatorNode;private filter?:BiquadFilterNode;private gain?:GainNode;private skid?:GainNode;private volume=.35;
+ private ctx?:AudioContext;private layers:Layer[]=[];private master?:GainNode;private filter?:BiquadFilterNode;private wind?:GainNode;private skid?:GainNode;private volume=.35;
+ private loading?:Promise<void>;
  async enable(){
   if(!this.ctx){
-   const c=this.ctx=new AudioContext(),g=this.gain=c.createGain();g.gain.value=0;
-   const filter=this.filter=c.createBiquadFilter();filter.type="lowpass";filter.frequency.value=400;
-   const motor=this.motor=c.createOscillator(),harmonic=this.harmonic=c.createOscillator();motor.type="sawtooth";harmonic.type="triangle";
-   const h=c.createGain();h.gain.value=.18;motor.connect(filter);harmonic.connect(h).connect(filter);filter.connect(g).connect(c.destination);
-   const noise=c.createBuffer(1,c.sampleRate,c.sampleRate),data=noise.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
-   const source=c.createBufferSource();source.buffer=noise;source.loop=true;const band=c.createBiquadFilter();band.type="bandpass";band.frequency.value=1100;
-   this.skid=c.createGain();this.skid.gain.value=0;source.connect(band).connect(this.skid).connect(c.destination);
-   motor.start();harmonic.start();source.start();
+   const c=this.ctx=new AudioContext(), master=this.master=c.createGain();master.gain.value=0;
+   const compressor=c.createDynamicsCompressor();compressor.threshold.value=-16;compressor.ratio.value=3;master.connect(compressor).connect(c.destination);
+   const filter=this.filter=c.createBiquadFilter();filter.type="lowpass";filter.frequency.value=3200;filter.connect(master);
+   const noise=c.createBuffer(1,c.sampleRate*2,c.sampleRate),data=noise.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
+   const noiseSrc=c.createBufferSource();noiseSrc.buffer=noise;noiseSrc.loop=true;
+   const windFilter=c.createBiquadFilter();windFilter.type="lowpass";windFilter.frequency.value=650;this.wind=c.createGain();this.wind.gain.value=0;noiseSrc.connect(windFilter).connect(this.wind).connect(master);
+   const tireFilter=c.createBiquadFilter();tireFilter.type="bandpass";tireFilter.frequency.value=1250;this.skid=c.createGain();this.skid.gain.value=0;noiseSrc.connect(tireFilter).connect(this.skid).connect(master);noiseSrc.start();
+   this.loading=Promise.allSettled(["low","mid","high"].map(async(name,i)=>{
+    const res=await fetch("/audio/engine-"+name+".wav");if(!res.ok)throw Error("Sample unavailable");
+    const buffer=await c.decodeAudioData(await res.arrayBuffer());
+    const source=c.createBufferSource();source.buffer=buffer;source.loop=true;
+    const gain=c.createGain();gain.gain.value=0;source.connect(gain).connect(filter);source.start();
+    let peak=.02;for(let ch=0;ch<buffer.numberOfChannels;ch++){const samples=buffer.getChannelData(ch);for(let k=0;k<samples.length;k++)peak=Math.max(peak,Math.abs(samples[k]));}
+    this.layers.push({source,gain,center:[.16,.5,.85][i],peak});
+   })).then(()=>{if(!this.layers.length)console.warn("No recorded engine audio available. Rebuild with licensed WAV assets.");});
   }
-  await this.ctx.resume();
+  await this.ctx.resume();await this.loading;
  }
  setVolume(value:number){this.volume=Math.max(0,Math.min(1,value));}
  update(speed:number,gas:number,steer:number,loose:boolean,boost:boolean,active:boolean){
-  if(!this.ctx||!this.motor||!this.harmonic||!this.gain||!this.skid||!this.filter)return;
-  const t=this.ctx.currentTime;const rpm=45+speed*.65+gas*22+(boost?35:0);
-  this.motor.frequency.setTargetAtTime(rpm,t,.07);this.harmonic.frequency.setTargetAtTime(rpm*2,t,.07);
-  this.filter.frequency.setTargetAtTime(220+speed*8+gas*240,t,.09);
-  this.gain.gain.setTargetAtTime(active?this.volume*(.035+gas*.045+Math.min(speed/300,1)*.025):0,t,.08);
-  this.skid.gain.setTargetAtTime(active?this.volume*Math.min(1,speed/150)*(loose?.045:Math.abs(steer)*.025):0,t,.09);
+  if(!this.ctx||!this.master||!this.filter||!this.wind||!this.skid)return;
+  const t=this.ctx.currentTime,{rpm}=drivetrain(speed,gas),rev=Math.min(1,rpm/11800);
+  const weights=this.layers.map(l=>Math.max(0.015,1-Math.abs(rev-l.center)*2.1));const sum=weights.reduce((a,b)=>a+b,0)||1;
+  this.layers.forEach((l,i)=>{
+   l.source.playbackRate.setTargetAtTime(Math.max(.68,Math.min(1.7,.98+(rev-l.center)*1.5+(boost?.08:0))),t,.055);
+   l.gain.gain.setTargetAtTime(weights[i]/sum*Math.min(6,.65/l.peak)*(.23+.32*gas),t,.075);
+  });
+  this.filter.frequency.setTargetAtTime(900+rev*4300+gas*1400,t,.08);
+  this.master.gain.setTargetAtTime(active?this.volume:0,t,.07);
+  this.wind.gain.setTargetAtTime(Math.min(.13,(speed/360)**2*.13),t,.12);
+  this.skid.gain.setTargetAtTime(Math.min(1,speed/120)*(loose?.09:Math.abs(steer)*.035),t,.09);
  }
 }

@@ -25,3 +25,6 @@ bun run check
 cargo test --workspace
 bun run build
 ```
+
+## Graphics and audio upgrade
+See [visual/audio plan](docs/VISUAL-AUDIO-PLAN.md). The first build attempts to cache three CC0 recorded-car-derived engine loops; afterwards they play offline from local files. If unavailable, manually obtain the licensed samples per [credits](assets/audio/CREDITS.md). No synthesized engine tone is used as a fallback; the motor remains silent when no recordings are present. Wind and tire effects are procedural. The model is original procedural geometry, not an official F1 model. Gear/RPM are visual/audio approximations, not a new physics gearbox. This change is untested.

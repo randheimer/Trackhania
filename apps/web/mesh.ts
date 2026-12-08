@@ -36,7 +36,13 @@ export function makeTrack(points:Vec[],surfaces:number[]):Mesh{
     m.quad(edge(i,s*7.4,.025),edge(i,s*8,.025),edge(j,s*8,.025),edge(j,s*7.4,.025),curb);
     m.quad(edge(i,s*8.1,.005),edge(i,s*8.25,.005),edge(j,s*8.25,.005),edge(j,s*8.1,.005),[.88,.9,.92]);
   }
-  if(i%4===0)m.quad(edge(i,-.08,.015),edge(i,.08,.015),edge(j,.08,.015),edge(j,-.08,.015),[.62,.65,.66]);
+  if(surface===0){
+   for(const s of [-1,1])m.quad(edge(i,s*2.7,.009),edge(i,s*3.1,.009),edge(j,s*3.1,.009),edge(j,s*2.7,.009),[.22,.24,.26]);
+  }
+  for(const s of [-1,1]){
+   m.quad(edge(i,s*8,-.012),edge(i,s*10,-.012),edge(j,s*10,-.012),edge(j,s*8,-.012),[.40,.43,.42]);
+   m.quad(edge(i,s*10,-.025),edge(i,s*13,-.025),edge(j,s*13,-.025),edge(j,s*10,-.025),[.31,.40,.25]);
+  }
   if(i%32===0){
    const a=edge(i,-8.5,0),b=edge(i,8.5,0),p=points[i],angle=Math.atan2(b[0]-a[0],b[2]-a[2]);
    const col:Color=i===0?[.1,.8,.42]:[.05,.5,1];
@@ -48,26 +54,84 @@ export function makeTrack(points:Vec[],surfaces:number[]):Mesh{
    }
   }
  }
- for(let i=0;i<24;i++){
-  const a=i/24*Math.PI*2;
-  m.box(Math.cos(a)*185,0,Math.sin(a)*160,3,7,3,[.55,.62,.7]);
-  m.box(Math.cos(a)*110,7,Math.sin(a)*95,4,.4,4,[.85,.92,.95]);
+ // Outer grandstands, separated from drivable area; no misleading trackside collision geometry.
+ for(let i=0;i<32;i++){
+  const a=i/32*Math.PI*2,x=Math.cos(a)*190,z=Math.sin(a)*190,rot=Math.PI/2-a;
+  m.box(x,-.1,z,35,3,13,[.34,.37,.40],rot);
+  for(let k=0;k<5;k++){
+   const r=190+k*1.25;
+   m.box(Math.cos(a)*r,3+k*.8,Math.sin(a)*r,34,.8,13-k*1.7,k%2?[.27,.32,.39]:[.40,.43,.47],rot);
+  }
+  m.box(x,8.5,z,35,.4,9,[.48,.52,.56],rot);
+  if(i%4===0){
+   m.box(Math.cos(a)*180,0,Math.sin(a)*180,.7,18,.7,[.55,.59,.63]);
+   m.box(Math.cos(a)*180,17,Math.sin(a)*180,5,1.3,1,[.83,.87,.89],rot);
+  }
  }
  return m;
 }
-export function makeCar(x:number,z:number,yaw:number,ghost=false):Mesh{
- const m=new Mesh(),co=Math.cos(yaw),si=Math.sin(yaw);
- const part=(a:number,y:number,b:number,w:number,h:number,l:number,c:Color)=>{
-   m.box(x+a*co+b*si,y,z-a*si+b*co,w,h,l,ghost?[.34,.83,.94]:c,yaw);
- };
- part(0,.15,0,1.25,.48,2.7,[.12,.52,.94]);
- part(0,.42,-.22,.7,.45,.95,[.07,.15,.25]);
- part(0,.14,1.25,.6,.25,1.2,[.87,.93,1]);
- part(0,.25,1.68,1.95,.14,.42,[.12,.52,.94]);
- part(0,.82,-1.48,1.95,.12,.43,[.1,.34,.7]);
- for(const a of [-.9,.9])for(const b of [-1.12,1.1]){
-   part(a,.05,b,.46,.66,.68,[.035,.04,.05]);
-   part(a,.2,b,.49,.3,.3,[.38,.42,.46]);
+
+// Original formula-style body: lofted sections, rounded slicks, halo, aero and suspension.
+const paint:Color=[.12,.19,.29], stripe:Color=[.78,.09,.075], carbon:Color=[.055,.065,.078], alloy:Color=[.35,.38,.42], rubber:Color=[.047,.048,.052];
+function loft(m:Mesh,sections:number[][],color:Color,n=12){
+ const rings=sections.map(([z,w,y,h])=>Array.from({length:n},(_,i):Vec=>{const a=i/n*Math.PI*2;return [Math.cos(a)*w,y+Math.sin(a)*h,z];}));
+ for(let j=0;j<rings.length-1;j++)for(let i=0;i<n;i++){const k=(i+1)%n;m.quad(rings[j][i],rings[j][k],rings[j+1][k],rings[j+1][i],color);}
+ for(let i=1;i<n-1;i++){m.tri(rings[0][0],rings[0][i+1],rings[0][i],color);const a=rings[rings.length-1];m.tri(a[0],a[i],a[i+1],color);}
+}
+function tube(m:Mesh,a:Vec,b:Vec,r:number,c:Color,n=10){
+ const d=b.map((v,i)=>v-a[i]) as Vec, l=Math.hypot(...d)||1;const v=d.map(t=>t/l) as Vec;
+ const ref:Vec=Math.abs(v[1])>.9?[1,0,0]:[0,1,0];
+ let u:Vec=[v[1]*ref[2]-v[2]*ref[1],v[2]*ref[0]-v[0]*ref[2],v[0]*ref[1]-v[1]*ref[0]];
+ const ul=Math.hypot(...u)||1;u=u.map(t=>t/ul) as Vec;
+ const w:Vec=[v[1]*u[2]-v[2]*u[1],v[2]*u[0]-v[0]*u[2],v[0]*u[1]-v[1]*u[0]];
+ const p=(o:Vec,i:number):Vec=>o.map((t,k)=>t+r*(u[k]*Math.cos(i/n*Math.PI*2)+w[k]*Math.sin(i/n*Math.PI*2))) as Vec;
+ for(let i=0;i<n;i++){m.quad(p(a,i),p(a,i+1),p(b,i+1),p(b,i),c);m.tri(a,p(a,i+1),p(a,i),c);m.tri(b,p(b,i),p(b,i+1),c);}
+}
+function tire(m:Mesh,x:number,z:number,r:number,width:number){
+ const profile=[[-.5,.80],[-.48,.94],[-.36,1],[.36,1],[.48,.94],[.5,.80]];
+ const p=(j:number,i:number):Vec=>[x+profile[j][0]*width,r+.035+Math.cos(i/28*Math.PI*2)*r*profile[j][1],z+Math.sin(i/28*Math.PI*2)*r*profile[j][1]];
+ for(let j=0;j<profile.length-1;j++)for(let i=0;i<28;i++)m.quad(p(j,i),p(j,i+1),p(j+1,i+1),p(j+1,i),rubber);
+ for(const side of [-1,1]){
+  const face=x+side*width*.51,center:Vec=[face,r+.035,z];
+  tube(m,[face-side*.035,center[1],z],[face+side*.012,center[1],z],r*.72,carbon,24);
+  for(let i=0;i<8;i++){const a=i/8*Math.PI*2;tube(m,center,[face,center[1]+Math.cos(a)*r*.60,z+Math.sin(a)*r*.60],.022,alloy,6);}
+  tube(m,[face,center[1],z],[face+side*.03,center[1],z],r*.17,alloy,12);
  }
- part(0,.32,-1.39,.6,.12,.1,[1,.12,.12]);return m;
+}
+export function makeCar(x:number,z:number,yaw:number,ghost=false):Mesh{
+ const m=new Mesh();
+ loft(m,[[-2.25,.25,.32,.13],[-1.60,.62,.40,.29],[-.75,.65,.44,.32],[.15,.42,.48,.31],[.82,.31,.40,.23],[1.55,.23,.34,.15],[2.25,.14,.27,.09]],paint);
+ loft(m,[[-1.4,.15,.68,.10],[-.9,.26,.87,.22],[-.5,.30,.96,.29],[-.15,.22,.79,.18]],paint);
+ m.box(0,.12,-.38,1.55,.10,2.4,carbon);
+ for(const s of [-1,1]){
+  const side=new Mesh();loft(side,[[-1.55,.16,.29,.12],[-.95,.32,.41,.25],[-.15,.37,.40,.24],[.30,.26,.34,.15]],paint);
+  for(let i=0;i<side.data.length;i+=6)side.data[i]+=s*.64;m.data.push(...side.data);
+  m.box(s*.68,.48,.17,.48,.07,.45,stripe);
+  m.box(s*.64,.21,.30,.38,.20,.035,carbon);
+  tire(m,s*.99,1.28,.35,.29);tire(m,s*.99,-1.34,.38,.39);
+  for(const zc of [1.28,-1.34])for(const offset of [-.30,.26]){
+   tube(m,[s*.25,.43,zc+offset],[s*.86,.40,zc],.023,carbon,8);
+   tube(m,[s*.30,.22,zc+offset],[s*.86,.31,zc],.024,carbon,8);
+  }
+  m.box(s*.98,.12,2.04,.075,.36,.48,carbon);
+  m.box(s*.73,.67,-1.95,.065,.42,.64,carbon);
+  m.box(s*.37,.55,-1.88,.065,.25,.18,carbon);
+ }
+ // Nose stripe and sculpted front/rear wings.
+ loft(m,[[.68,.17,.64,.018],[1.5,.12,.49,.018],[2.21,.075,.35,.015]],stripe);
+ m.box(0,.16,2.04,2.02,.08,.47,carbon);
+ m.box(0,.25,1.92,1.84,.065,.25,stripe);
+ m.box(0,.87,-1.95,1.53,.08,.52,paint);
+ m.box(0,1.04,-2.05,1.53,.055,.29,stripe);
+ m.box(0,.36,-2.24,.19,.15,.045,[.85,.045,.025]);
+ // Cockpit, driver helmet, tubular halo.
+ loft(m,[[-.55,.30,.71,.12],[-.2,.36,.76,.14],[.25,.29,.65,.09]],carbon);
+ loft(m,[[-.42,.09,.89,.12],[-.31,.21,.96,.22],[-.06,.22,.96,.21],[.13,.14,.92,.16]], [ .84,.85,.82 ],16);
+ loft(m,[[.04,.19,.98,.08],[.14,.13,.98,.06]],carbon,16);
+ const halo:Vec[]=[[-.38,.75,-.53],[-.39,1.11,-.29],[-.32,1.20,.04],[0,1.18,.34],[.32,1.20,.04],[.39,1.11,-.29],[.38,.75,-.53]];
+ for(let i=0;i<halo.length-1;i++)tube(m,halo[i],halo[i+1],.035,carbon);
+ tube(m,[0,.64,.64],[0,1.18,.34],.035,carbon);
+ const co=Math.cos(yaw),si=Math.sin(yaw);
+ for(let i=0;i<m.data.length;i+=6){const a=m.data[i],b=m.data[i+2];m.data[i]=x+a*co+b*si;m.data[i+2]=z-a*si+b*co;if(ghost){m.data[i+3]=.27;m.data[i+4]=.64;m.data[i+5]=.72;}}
+ return m;
 }
