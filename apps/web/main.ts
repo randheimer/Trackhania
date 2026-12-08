@@ -1,3 +1,4 @@
+import {storage,initStorage} from "./storage";
 import {makeRenderer} from "./renderer";
 import type {Vec} from "./math";
 import {tracks,medalFor,CUSTOM} from "./tracks";
@@ -15,6 +16,9 @@ const el=(s:string)=>document.querySelector<HTMLElement>(s)!;
 const message=el("#message"),speedEl=el("#speed"),timeEl=el("#time"),cpEl=el("#cp"),bestEl=el("#best");
 const fmt=(ticks:number)=>{const ms=Math.floor(ticks*1000/120),m=Math.floor(ms/60000),s=Math.floor(ms/1000)%60;return String(m).padStart(2,"0")+":"+String(s).padStart(2,"0")+"."+String(ms%1000).padStart(3,"0");};
 async function main(){
+ window.addEventListener("trackhania-storage",e=>{el("#storage-status").textContent="Speicher: "+(e as CustomEvent<string>).detail;});
+ const storageMode=await initStorage();el("#storage-status").textContent="Speicher: "+storageMode;
+ if("serviceWorker" in navigator&&isSecureContext){void navigator.serviceWorker.register("/sw.js").then(async r=>{await navigator.serviceWorker.ready;el("#offline-status").textContent="Offline-Cache bereit";if(r.waiting)el("#offline-status").textContent="Update bereit · alle Spieltabs schließen";}).catch(()=>{el("#offline-status").textContent="Offline-Cache nicht verfügbar";});}
  const response=await fetch("/sim.wasm");if(!response.ok)throw new Error("WASM konnte nicht geladen werden.");
  const {instance}=await WebAssembly.instantiate(await response.arrayBuffer());
  const sim=instance.exports as unknown as Sim;
@@ -58,9 +62,9 @@ async function main(){
  addEventListener("keydown",e=>{if(settings.open)controls.capture(e);},{capture:true});
  const audio=new EngineAudio();
  const quality=document.querySelector<HTMLSelectElement>("#quality")!,volume=document.querySelector<HTMLInputElement>("#volume")!;
- const updateSettings=()=>{renderer.setQuality(Number(quality.value));audio.setVolume(Number(volume.value)/100);try{localStorage.setItem("trackhania:settings",JSON.stringify({quality:quality.value,volume:volume.value}));}catch{}};
- try{const v=JSON.parse(localStorage.getItem("trackhania:settings")??"null");if(v){if(["0.65","1","1.25"].includes(v.quality))quality.value=v.quality;if(Number.isFinite(Number(v.volume)))volume.value=String(Math.max(0,Math.min(100,Number(v.volume))));}}catch{}
- updateSettings();quality.addEventListener("change",updateSettings);volume.addEventListener("input",updateSettings);
+ const updateSettings=()=>{renderer.setQuality(Number(quality.value));audio.setVolume(Number(volume.value)/100);try{storage.setItem("trackhania:settings",JSON.stringify({quality:quality.value,volume:volume.value,ghost:ghostToggle.checked}));}catch{}};
+ try{const v=JSON.parse(storage.getItem("trackhania:settings")??"null");if(v){if(["0.65","1","1.25"].includes(v.quality))quality.value=v.quality;if(typeof v.ghost==="boolean")ghostToggle.checked=v.ghost;if(Number.isFinite(Number(v.volume)))volume.value=String(Math.max(0,Math.min(100,Number(v.volume))));}}catch{}
+ updateSettings();quality.addEventListener("change",updateSettings);volume.addEventListener("input",updateSettings);ghostToggle.addEventListener("change",updateSettings);
  el("#settings-close").addEventListener("click",()=>settings.close());
  const enableAudio=()=>{void audio.enable().catch(()=>{el("#audio-status").textContent="Audio konnte nicht aktiviert werden.";});};
  el("#audio-enable").addEventListener("click",enableAudio);

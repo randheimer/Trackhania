@@ -9,3 +9,8 @@ await copyFile("apps/web/index.html","dist/index.html");
 await copyFile("apps/web/style.css","dist/style.css");
 const bundle=await Bun.build({entrypoints:["apps/web/main.ts"],outdir:"dist",target:"browser",minify:true});
 if(!bundle.success){for(const log of bundle.logs)console.error(log);process.exit(1);}
+
+// Hash actual built assets; update caches atomically after successful precache.
+const assets=["/index.html","/main.js","/style.css","/sim.wasm"];for(const p of ["/audio/engine-low.wav","/audio/engine-mid.wav","/audio/engine-high.wav"])if(await Bun.file("dist"+p).exists())assets.push(p);
+const worker=await Bun.file("apps/web/sw.template.js").text();const hash=new Bun.CryptoHasher("sha256");hash.update(worker);for(const p of assets){hash.update(p);hash.update(new Uint8Array(await Bun.file("dist"+p).arrayBuffer()));}const version=hash.digest("hex").slice(0,24);
+await Bun.write("dist/sw.js",worker.replace("__BUILD__",version).replace("__ASSETS__",JSON.stringify(assets)));

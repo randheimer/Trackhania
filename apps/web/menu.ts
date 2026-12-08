@@ -1,3 +1,4 @@
+import {storage} from "./storage";
 import {tracks,medalFor} from "./tracks";
 import {loadRecord} from "./replay";
 import type {Vec} from "./math";
@@ -21,9 +22,9 @@ function preview(p:Preview){
 function time(t:number){const ms=Math.floor(t*1000/120);return Math.floor(ms/60000).toString().padStart(2,"0")+":"+Math.floor(ms/1000%60).toString().padStart(2,"0")+"."+String(ms%1000).padStart(3,"0");}
 export function setupMenu(previews:Preview[],h:Hooks){
  const root=q("#main-menu"),grid=q("#course-grid"),recordGrid=q("#record-grid"),hero=q("#featured-map");
- let page:Page="home",selected=0,tier="Alle",started=false,online=false,waiting=false;
+ let page:Page="home",selected=0,tier="Alle",series="all",started=false,online=false,waiting=false;
  const room=q<HTMLInputElement>("#room-code"),name=q<HTMLInputElement>("#player-name"),onlineMap=q<HTMLSelectElement>("#online-track");
- try{name.value=localStorage.getItem("trackhania:player")??"";}catch{}
+ try{name.value=storage.getItem("trackhania:player")??"";}catch{}
  tracks.forEach((t,i)=>onlineMap.add(new Option(String(i+1).padStart(2,"0")+" · "+t.name,String(i))));
  const refresh=()=>{
   const t=tracks[selected];hero.replaceChildren(preview(previews[selected]));
@@ -34,7 +35,7 @@ export function setupMenu(previews:Preview[],h:Hooks){
   q("#resume-tile").hidden=!started||waiting;
   grid.replaceChildren();
   tracks.forEach((track,i)=>{
-   if(tier!=="Alle"&&tier!==track.group)return;
+   if(tier!=="Alle"&&tier!==track.group)return;if(series==="1"&&i>=25||series==="2"&&i<25)return;
    const b=document.createElement("button");b.className="course-card";b.type="button";b.dataset.tier=track.group;
    const top=document.createElement("div");top.className="course-preview";top.append(preview(previews[i]));
    const index=document.createElement("span");index.className="course-index";index.textContent=String(i+1).padStart(2,"0");top.append(index);
@@ -51,6 +52,7 @@ export function setupMenu(previews:Preview[],h:Hooks){
  function hide(){root.hidden=true;document.body.classList.remove("menu-open");}
  root.querySelectorAll<HTMLButtonElement>("[data-nav]").forEach(b=>b.addEventListener("click",()=>showPage(b.dataset.nav as Page)));
  root.querySelectorAll<HTMLButtonElement>("[data-tier]").forEach(b=>b.addEventListener("click",()=>{tier=b.dataset.tier!;root.querySelectorAll<HTMLButtonElement>(".tier-button").forEach(v=>v.setAttribute("aria-pressed",String(v===b)));refresh();}));
+ q<HTMLSelectElement>("#campaign-series").addEventListener("change",()=>{series=q<HTMLSelectElement>("#campaign-series").value;refresh();});
  q("#solo-tile").addEventListener("click",()=>showPage("solo"));
  q("#online-tile").addEventListener("click",()=>showPage("online"));
  q("#record-tile").addEventListener("click",()=>showPage("records"));
@@ -58,7 +60,7 @@ export function setupMenu(previews:Preview[],h:Hooks){
  q("#settings-tile").addEventListener("click",h.settings);
  q("#featured-play").addEventListener("click",()=>{started=true;h.leave();h.choose(selected);hide();});
  q("#resume-tile").addEventListener("click",()=>{h.resume();hide();});
- q("#join-room").addEventListener("click",()=>{const player=name.value.trim();if(!player||!/^[A-Za-z0-9_-]{1,16}$/.test(room.value.trim())){q("#online-status").textContent="Name und Raumcode (1–16 Zeichen, A–Z, 0–9, _ oder -) eingeben.";return;}try{localStorage.setItem("trackhania:player",player);}catch{}q("#online-status").textContent="Verbinde…";h.join(room.value.trim().toUpperCase(),player,Number(onlineMap.value));});
+ q("#join-room").addEventListener("click",()=>{const player=name.value.trim();if(!player||!/^[A-Za-z0-9_-]{1,16}$/.test(room.value.trim())){q("#online-status").textContent="Name und Raumcode (1–16 Zeichen, A–Z, 0–9, _ oder -) eingeben.";return;}try{storage.setItem("trackhania:player",player);}catch{}q("#online-status").textContent="Verbinde…";h.join(room.value.trim().toUpperCase(),player,Number(onlineMap.value));});
  q("#leave-room").addEventListener("click",h.leave);
  q("#return-room").addEventListener("click",h.returnLobby);q("#ready-room").addEventListener("click",h.ready);q("#start-room").addEventListener("click",h.start);onlineMap.addEventListener("change",()=>{if(online)h.setMap(Number(onlineMap.value));});
  show();
