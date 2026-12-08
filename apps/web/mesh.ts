@@ -1,4 +1,4 @@
-import type {Vec} from "./math";
+import {roadFrames,type Vec,type RoadFrame} from "./math";
 type Color=Vec;
 export type WheelRange={start:number;end:number;x:number;y:number;z:number;radius:number;front:boolean};
 export class Mesh{
@@ -31,14 +31,13 @@ function gateText(m:Mesh,p:Vec,angle:number,label:string,h:number){
   }cursor+=(glyph[0].length+1)*scale;}
  }
 }
-export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],closed=false,rails:boolean[]=[],theme=0):Mesh{
+export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],closed=false,rails:boolean[]=[],theme=0,frames:RoadFrame[]=roadFrames(points,[],closed)):Mesh{
  const m=new Mesh();const palette:Color[]=[[.20,.43,.20],[.36,.40,.22],[.30,.42,.48],[.38,.29,.21],[.24,.32,.28]];const themeId=theme%palette.length;m.quad([-310,-.15,-310],[310,-.15,-310],[310,-.15,310],[-310,-.15,310],palette[themeId]);
- const n=points.length;
+ const n=points.length,gateList=theme===49?[0,34,64,112]:[0,48,64,112];
  const edge=(i:number,offset:number,y:number):Vec=>{
-  const p=points[i],a=points[closed?(i+n-1)%n:Math.max(0,i-1)],b=points[closed?(i+1)%n:Math.min(n-1,i+1)];
-  const dx=b[0]-a[0],dz=b[2]-a[2],len=Math.hypot(dx,dz);
-  return [p[0]+dz/len*offset,p[1]+y,p[2]-dx/len*offset];
+  const p=points[i],f=frames[i];return p.map((v,k)=>v+f.right[k]*offset+f.up[k]*y) as Vec;
  };
+
  for(let i=0;i<(closed?n:n-1);i++){
   const j=(i+1)%n;
   if(gaps[i])continue;
@@ -51,7 +50,7 @@ export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],close
   }
   if(points[i][1]>.2||points[j][1]>.2){
    for(const s of [-1,1])m.quad(edge(i,s*8,0),edge(j,s*8,0),edge(j,s*8,-.4),edge(i,s*8,-.4),[.30,.33,.36]);
-   if(i%5===0&&points[i][1]>1.2){for(const s of [-1,1]){const e=edge(i,s*6,-.4);m.box(e[0],0,e[2],.8,e[1],.8,[.45,.48,.50]);}}
+   if(i%5===0&&points[i][1]>1.2&&frames[i].up[1]>.96&&theme!==49){for(const s of [-1,1]){const e=edge(i,s*6,-.4);m.box(e[0],0,e[2],.8,e[1],.8,[.45,.48,.50]);}}
   }
   const curb:Color=i%2?[.85,.88,.90]:[.8,.10,.12];
   for(const s of [-1,1]){
@@ -64,7 +63,7 @@ export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],close
     m.quad(edge(i,inner,.40),edge(j,inner,.40),edge(j,inner,.88),edge(i,inner,.88),c);
     m.quad(edge(i,outer,.40),edge(j,outer,.40),edge(j,outer,.88),edge(i,outer,.88),dark);
     m.quad(edge(i,inner,.88),edge(j,inner,.88),edge(j,outer,.88),edge(i,outer,.88),[.67,.70,.72]);
-    if(i%2===0){const p=edge(i,s*8.80,0);m.box(p[0],p[1],p[2],.18,.92,.18,dark);}
+    if(i%2===0&&frames[i].up[1]>.96&&theme!==49){const p=edge(i,s*8.80,0);m.box(p[0],p[1],p[2],.18,.92,.18,dark);}
    }
   }
   if(surface===0){
@@ -75,11 +74,12 @@ export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],close
    m.quad(edge(i,s*8,-.012),edge(i,s*10,-.012),edge(j,s*10,-.012),edge(j,s*8,-.012),[.40,.43,.42]);
    m.quad(edge(i,s*10,-.025),edge(i,s*13,-.025),edge(j,s*13,-.025),edge(j,s*10,-.025),[.31,.40,.25]);
   }
-  if((closed?i%32===0:[0,48,64,112].includes(i))&&!gaps[i]){
+  if((closed?i%32===0:gateList.includes(i))&&!gaps[i]){
    const a=edge(i,-8.5,0),b=edge(i,8.5,0),p=points[i],angle=Math.atan2(b[0]-a[0],b[2]-a[2]);
    const col:Color=i===0?[.1,.8,.42]:[.05,.5,1];
-   m.box(a[0],a[1],a[2],.28,7,.28,col);m.box(b[0],b[1],b[2],.28,7,.28,col);
-   m.box(p[0],p[1]+6.8,p[2],.32,.30,17.4,col,angle);gateText(m,p,angle,i===0?"START":"CHECKPOINT "+(closed?i/32:[48,64,112].indexOf(i)+1),5.65);
+   for(const side of [-1,1])m.quad(edge(i,side*8.5-.14,0),edge(i,side*8.5+.14,0),edge(i,side*8.5+.14,7),edge(i,side*8.5-.14,7),col);
+   m.quad(edge(i,-8.65,6.70),edge(i,8.65,6.70),edge(i,8.65,7),edge(i,-8.65,7),col);
+   if(frames[i].up[1]>.96)gateText(m,p,angle,i===0?"START":"CHECKPOINT "+(closed?i/32:gateList.indexOf(i)),5.65);
    for(let k=0;k<16;k++){
     const u=-8+k,cc:Color=k%2?[.92,.94,.96]:[.05,.07,.08];
     m.quad(edge(i,u,.04),edge(i,u+1,.04),edge(j,u+1,.04),edge(j,u,.04),cc);
@@ -88,8 +88,8 @@ export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],close
  }
  if(!closed){
   const i=n-1,a=edge(i,-8.5,0),b=edge(i,8.5,0),p=points[i],angle=Math.atan2(b[0]-a[0],b[2]-a[2]);
-  const red:Color=[.8,.12,.09];m.box(a[0],a[1],a[2],.65,5.5,.65,red);m.box(b[0],b[1],b[2],.65,5.5,.65,red);m.box(p[0],p[1]+5,p[2],.65,.8,17.4,red,angle);gateText(m,p,angle,"FINISH",4.1);
-  const prev=points[i-1],dx=p[0]-prev[0],dz=p[2]-prev[2],l=Math.hypot(dx,dz),extension:Vec=[dx/l*12,0,dz/l*12];
+  const red:Color=[.8,.12,.09];for(const s of [-1,1])m.quad(edge(i,s*8.5-.32,0),edge(i,s*8.5+.32,0),edge(i,s*8.5+.32,5.5),edge(i,s*8.5-.32,5.5),red);m.quad(edge(i,-8.65,4.9),edge(i,8.65,4.9),edge(i,8.65,5.5),edge(i,-8.65,5.5),red);if(frames[i].up[1]>.96)gateText(m,p,angle,"FINISH",4.1);
+  const prev=points[i-1],dx=p[0]-prev[0],dy=p[1]-prev[1],dz=p[2]-prev[2],l=Math.hypot(dx,dy,dz),extension:Vec=[dx/l*12,dy/l*12,dz/l*12];
   const end=(v:Vec):Vec=>[v[0]+extension[0],v[1],v[2]+extension[2]];
   m.quad(edge(i,-8,0),edge(i,8,0),end(edge(i,8,0)),end(edge(i,-8,0)),[.25,.28,.32]);
   for(let k=0;k<16;k++){const a=edge(i,-8+k,.025),b=edge(i,-7+k,.025),c:Color=k%2?[.94,.94,.94]:[.06,.07,.08];m.quad(a,b,[b[0]+dx/l,b[1],b[2]+dz/l],[a[0]+dx/l,a[1],a[2]+dz/l],c);}

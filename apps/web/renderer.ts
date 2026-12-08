@@ -1,9 +1,9 @@
-import {camera,sunCamera,type Vec} from "./math";
+import {camera,sunCamera,anglesQuat,rotateQuat,type Vec,type Quat,type RoadFrame} from "./math";
 import {makeTrack,makeCar} from "./mesh";
 import type {Pose} from "./replay";
 import {liveries} from "./liveries";
 import {loadCarAsset} from "./car-asset";
-export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[],surfaces:number[],gaps:boolean[],closed=false,rails:boolean[]=[]){
+export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[],surfaces:number[],gaps:boolean[],closed=false,rails:boolean[]=[],frames?:RoadFrame[]){
  if(!navigator.gpu)throw new Error("WebGPU nicht verfügbar. Verwende einen unterstützten Browser.");
  const adapter=await navigator.gpu.requestAdapter();
  if(!adapter)throw new Error("Keine WebGPU-Grafikkarte verfügbar.");
@@ -17,7 +17,7 @@ export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[],surface
  @group(1) @binding(1) var shadowMap:texture_depth_2d;
  @group(1) @binding(2) var shadowSampler:sampler_comparison;
  struct Out { @builtin(position) pos:vec4<f32>, @location(0) color:vec3<f32>, @location(1) world:vec3<f32> };
- @vertex fn vehicle(@location(0) p:vec3<f32>,@location(1) c:vec3<f32>,@location(2) wheel:vec4<f32>,@location(3) a:vec4<f32>,@location(4) b:vec4<f32>,@location(5) suspension:vec4<f32>)->Out{
+ @vertex fn vehicle(@location(0) p:vec3<f32>,@location(1) c:vec3<f32>,@location(2) wheel:vec4<f32>,@location(3) a:vec4<f32>,@location(4) b:vec4<f32>,@location(5) suspension:vec4<f32>,@location(6) orientation:vec4<f32>)->Out{
  var local=p;
  if(abs(wheel.w)>0.001){
   let angle=b.z/abs(wheel.w);let spin=vec2<f32>(cos(angle),sin(angle));
@@ -26,9 +26,10 @@ export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[],surface
   let index=select(0u,2u,wheel.x>0.0)+select(0u,1u,wheel.z<0.0);
   local=wheel.xyz+vec3<f32>(d.x*cs+rz*ss,ry+suspension[index],-d.x*ss+rz*cs);
  }
- let cp=cos(b.x);let sp=sin(b.x);let co=cos(a.z);let si=sin(a.z);
- let bz=local.z*cp-local.y*sp;let by=local.y*cp+local.z*sp;
- let world=vec3<f32>(a.x+local.x*co+bz*si,a.w+by,a.y-local.x*si+bz*co);
+ let q=normalize(orientation);
+ let rotated=local+2.0*cross(q.xyz,cross(q.xyz,local)+q.w*local);
+ let world=vec3<f32>(a.x,a.w,a.y)+rotated;
+
  var o:Out;o.pos=u.vp*vec4<f32>(world,1);o.world=world;o.color=select(c,vec3<f32>(.27,.64,.72),b.w>0.5);return o;
  }
  @vertex fn vs(@location(0) p:vec3<f32>,@location(1) c:vec3<f32>)->Out{
@@ -73,13 +74,13 @@ export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[],surface
  const lightGroup=device.createBindGroup({layout,entries:[{binding:0,resource:{buffer:lightUniform}}]});
  const shadowGroup=device.createBindGroup({layout:shadowLayout,entries:[{binding:0,resource:{buffer:lightUniform,size:64}},{binding:1,resource:shadow.createView()},{binding:2,resource:device.createSampler({compare:"less-equal",magFilter:"linear",minFilter:"linear"})}]});
  const baseAttributes:GPUVertexAttribute[]=[{shaderLocation:0,offset:0,format:"float32x3"},{shaderLocation:1,offset:12,format:"float32x3"}];
- const createPipeline=(vehicle:boolean,samples:number,shadowPass=false)=>device.createRenderPipeline({layout:shadowPass?depthLayout:pipelineLayout,vertex:{module:shader,entryPoint:vehicle?"vehicle":"vs",buffers:vehicle?[{arrayStride:40,attributes:[...baseAttributes,{shaderLocation:2,offset:24,format:"float32x4"}]},{arrayStride:48,stepMode:"instance",attributes:[{shaderLocation:3,offset:0,format:"float32x4"},{shaderLocation:4,offset:16,format:"float32x4"},{shaderLocation:5,offset:32,format:"float32x4"}]}]:[{arrayStride:24,attributes:baseAttributes}]},fragment:shadowPass?undefined:{module:shader,entryPoint:"fs",targets:[{format}]},primitive:{topology:"triangle-list"},depthStencil:{format:shadowPass?"depth32float":"depth24plus",depthWriteEnabled:true,depthCompare:"less",depthBias:shadowPass?2:0,depthBiasSlopeScale:shadowPass?1.5:0},multisample:{count:samples}});
+ const createPipeline=(vehicle:boolean,samples:number,shadowPass=false)=>device.createRenderPipeline({layout:shadowPass?depthLayout:pipelineLayout,vertex:{module:shader,entryPoint:vehicle?"vehicle":"vs",buffers:vehicle?[{arrayStride:40,attributes:[...baseAttributes,{shaderLocation:2,offset:24,format:"float32x4"}]},{arrayStride:64,stepMode:"instance",attributes:[{shaderLocation:3,offset:0,format:"float32x4"},{shaderLocation:4,offset:16,format:"float32x4"},{shaderLocation:5,offset:32,format:"float32x4"},{shaderLocation:6,offset:48,format:"float32x4"}]}]:[{arrayStride:24,attributes:baseAttributes}]},fragment:shadowPass?undefined:{module:shader,entryPoint:"fs",targets:[{format}]},primitive:{topology:"triangle-list"},depthStencil:{format:shadowPass?"depth32float":"depth24plus",depthWriteEnabled:true,depthCompare:"less",depthBias:shadowPass?2:0,depthBiasSlopeScale:shadowPass?1.5:0},multisample:{count:samples}});
  const pipeline=createPipeline(false,1),vehiclePipeline=createPipeline(true,1);
  const aaPipeline=createPipeline(false,4),aaVehiclePipeline=createPipeline(true,4);
  const shadowPipeline=createPipeline(false,1,true),shadowVehicle=createPipeline(true,1,true);
  const uniform=device.createBuffer({size:96,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
  const group=device.createBindGroup({layout,entries:[{binding:0,resource:{buffer:uniform}}]});
- let track=new Float32Array(makeTrack(points,surfaces,gaps,closed,rails).data);
+ let track=new Float32Array(makeTrack(points,surfaces,gaps,closed,rails,0,frames).data);
  let staticBuf=device.createBuffer({size:track.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
  device.queue.writeBuffer(staticBuf,0,track);
  const meshes=await Promise.all(["formula-high","formula-low"].map(name=>loadCarAsset(name).catch(e=>{console.warn(name,e);return makeCar(0,0,0);})));
@@ -90,17 +91,17 @@ export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[],surface
   const carBuffer=device.createBuffer({size:carBase.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});device.queue.writeBuffer(carBuffer,0,carBase);
   return {factoryBase,carBase,carBuffer};
  });
- const instances=new Float32Array(9*12),instanceBuffer=device.createBuffer({size:instances.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
+ const instances=new Float32Array(9*16),instanceBuffer=device.createBuffer({size:instances.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
  const uniforms=new Float32Array(24);
  let travel=0,depth:GPUTexture|undefined,msaa:GPUTexture|undefined,sampleCount=1;
  const previewCache=new Map<number,Promise<ImageData>>();
  let previewQueue=Promise.resolve();
- function renderPreview(id:number,p:Vec[],s:number[],g:boolean[],r:boolean[]):Promise<ImageData>{
-  const cached=previewCache.get(id);if(cached)return cached;
+ function renderPreview(id:number,p:Vec[],s:number[],g:boolean[],r:boolean[],frames?:RoadFrame[],closed=false):Promise<ImageData>{
+  const cached=id>=0?previewCache.get(id):undefined;if(cached)return cached;
   const task=previewQueue.then(async()=>{
    if(lost)throw Error("GPU lost");
    const w=384,h=216,bytesPerRow=1536;
-   const data=new Float32Array(makeTrack(p,s,g,false,r,id).data);
+   const data=new Float32Array(makeTrack(p,s,g,closed,r,Math.max(0,id),frames).data);
    const vb=device.createBuffer({size:data.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
    const tex=device.createTexture({size:[w,h],format,usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.COPY_SRC});
    const d=device.createTexture({size:[w,h],format:"depth24plus",usage:GPUTextureUsage.RENDER_ATTACHMENT});
@@ -120,31 +121,32 @@ export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[],surface
     if(format.startsWith("bgra"))for(let i=0;i<out.length;i+=4){const t=out[i];out[i]=out[i+2];out[i+2]=t;}read.unmap();return new ImageData(out,w,h);
    }finally{vb.destroy();tex.destroy();d.destroy();ub.destroy();read.destroy();}
   });
-  previewCache.set(id,task);previewQueue=task.then(()=>{},()=>{previewCache.delete(id);});return task;
+  if(id>=0)previewCache.set(id,task);previewQueue=task.then(()=>{},()=>{previewCache.delete(id);});return task;
  }
  let eye:Vec|undefined;let lost=false;let resolution=1;
  void device.lost.then(()=>{lost=true;document.querySelector("#message")!.textContent="Grafikgerät verloren. Bitte Seite neu laden.";});
- return {renderPreview,setLivery(index:number){const l=liveries[index];if(!l)return;for(const {factoryBase,carBase,carBuffer} of cars){for(let i=3;i<factoryBase.length;i+=6){const r=factoryBase[i],g=factoryBase[i+1],b=factoryBase[i+2];const shade=g/.19;const blue=shade>.4&&shade<1.1&&Math.abs(r-.12*shade)<.00001&&Math.abs(b-.29*shade)<.00001;const k=r/.78;const red=k>.4&&k<1.1&&Math.abs(g-.09*k)<.00001&&Math.abs(b-.075*k)<.00001;const c=blue?l.body:red?l.stripe:undefined;for(let j=0;j<3;j++)carBase[(i-3)/6*10+3+j]=c?c[j]*(blue?shade:k):factoryBase[i+j];}device.queue.writeBuffer(carBuffer,0,carBase);}},setQuality(value:number){resolution=value;},isLost(){return lost;},setTrack(p:Vec[],s:number[],g:boolean[],loop=false,r:boolean[]=[],id=0){
-  const data=new Float32Array(makeTrack(p,s,g,loop,r,id).data);
+ return {renderPreview,setLivery(index:number){const l=liveries[index];if(!l)return;for(const {factoryBase,carBase,carBuffer} of cars){for(let i=3;i<factoryBase.length;i+=6){const r=factoryBase[i],g=factoryBase[i+1],b=factoryBase[i+2];const shade=g/.19;const blue=shade>.4&&shade<1.1&&Math.abs(r-.12*shade)<.00001&&Math.abs(b-.29*shade)<.00001;const k=r/.78;const red=k>.4&&k<1.1&&Math.abs(g-.09*k)<.00001&&Math.abs(b-.075*k)<.00001;const c=blue?l.body:red?l.stripe:undefined;for(let j=0;j<3;j++)carBase[(i-3)/6*10+3+j]=c?c[j]*(blue?shade:k):factoryBase[i+j];}device.queue.writeBuffer(carBuffer,0,carBase);}},setQuality(value:number){resolution=value;},isLost(){return lost;},setTrack(p:Vec[],s:number[],g:boolean[],loop=false,r:boolean[]=[],id=0,frames?:RoadFrame[]){
+  const data=new Float32Array(makeTrack(p,s,g,loop,r,id,frames).data);
   const next=device.createBuffer({size:data.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
   device.queue.writeBuffer(next,0,data);const old=staticBuf;staticBuf=next;track=data;
   void device.queue.onSubmittedWorkDone().then(()=>old.destroy());eye=undefined;
- },resetCamera(){eye=undefined;travel=0;},draw(x:number,z:number,yaw:number,speed:number,dt:number,close:boolean,ghost?:Pose,y=0,pitch=0,peers:Pose[]=[],steer=0,distance=0,overhead=false,suspension:number[]=[0,0,0,0]){
+ },resetCamera(){eye=undefined;travel=0;},draw(x:number,z:number,yaw:number,speed:number,dt:number,close:boolean,ghost?:Pose,y=0,pitch=0,peers:Pose[]=[],steer=0,distance=0,overhead=false,suspension:number[]=[0,0,0,0],orientation:Quat=anglesQuat(yaw,pitch)){
   if(lost)return;
   const {carBase,carBuffer}=cars[resolution<1?1:0];
   const scale=Math.min(devicePixelRatio,1.5)*resolution;
   const w=Math.min(device.limits.maxTextureDimension2D,Math.max(1,Math.floor(canvas.clientWidth*scale))),h=Math.min(device.limits.maxTextureDimension2D,Math.max(1,Math.floor(canvas.clientHeight*scale)));
   const samples=resolution>=1?4:1;
   if(!depth||w!==canvas.width||h!==canvas.height||samples!==sampleCount){canvas.width=w;canvas.height=h;depth?.destroy();msaa?.destroy();sampleCount=samples;depth=device.createTexture({size:[w,h],sampleCount:samples,format:"depth24plus",usage:GPUTextureUsage.RENDER_ATTACHMENT});msaa=samples===4?device.createTexture({size:[w,h],sampleCount:4,format,usage:GPUTextureUsage.RENDER_ATTACHMENT}):undefined;}
-  const dx=Math.sin(yaw),dz=Math.cos(yaw),dist=close?5.8:8.2+speed*.009;
-  const targetEye:Vec=overhead?[x-dx*14+dz*18,y+28,z-dz*14-dx*18]:[x-dx*dist,y+(close?2.15:4.15),z-dz*dist];
-  if(!eye)eye=targetEye;else {const a=1-Math.exp(-dt*12);for(let i=0;i<3;i++)eye[i]+=(targetEye[i]-eye[i])*a;}
-  const vp=camera(eye,overhead?[x,y,z]:[x+dx*5,y+1.10+pitch*2,z+dz*5],w/h,1.05+Math.min(speed/350,.8)*.16);
+  const forward=rotateQuat(orientation,[0,0,1]),up=rotateQuat(orientation,[0,1,0]),right=rotateQuat(orientation,[1,0,0]),dist=close?5.8:8.2+speed*.009;
+  const base:Vec=[x,y,z];const targetEye:Vec=base.map((v,i)=>v-forward[i]*(overhead?14:dist)+up[i]*(overhead?28:close?2.15:4.15)+right[i]*(overhead?18:0)) as Vec;
+  if(!eye||Math.hypot(eye[0]-x,eye[1]-y,eye[2]-z)>55)eye=targetEye;else {const a=1-Math.exp(-dt*18);for(let i=0;i<3;i++)eye[i]+=(targetEye[i]-eye[i])*a;}
+  const target:Vec=overhead?base:base.map((v,i)=>v+forward[i]*5+up[i]*1.1) as Vec;
+  const vp=camera(eye,target,w/h,1.05+Math.min(speed/350,.8)*.16,up);
   uniforms.set(vp,0);uniforms.set([eye[0],eye[1],eye[2],resolution>=1?1:0,x,y,z,yaw],16);device.queue.writeBuffer(uniform,0,uniforms);
-  travel=(travel+distance)%10000;instances.set([x,z,yaw,y,pitch,steer,travel,0,...suspension],0);
-  let count=1;if(ghost){instances.set([ghost[0],ghost[1],ghost[2],ghost[3],ghost[4],0,0,1,0,0,0,0],count++*12);}
-  for(const p of peers){if(count>=9)break;instances.set([p[0],p[1],p[2],p[3],p[4],0,0,1,0,0,0,0],count++*12);}
-  device.queue.writeBuffer(instanceBuffer,0,instances,0,count*12);
+  travel=(travel+distance)%10000;instances.set([x,z,yaw,y,pitch,steer,travel,0,...suspension,...orientation],0);
+  let count=1;if(ghost){instances.set([ghost[0],ghost[1],ghost[2],ghost[3],ghost[4],0,0,1,0,0,0,0,...ghost.slice(5,9)],count++*16);}
+  for(const p of peers){if(count>=9)break;instances.set([p[0],p[1],p[2],p[3],p[4],0,0,1,0,0,0,0,...p.slice(5,9)],count++*16);}
+  device.queue.writeBuffer(instanceBuffer,0,instances,0,count*16);
   const encoder=device.createCommandEncoder(),view=ctx.getCurrentTexture().createView();
   if(resolution>=1){
    const span=75,step=span*2/shadowSize;const c:Vec=[Math.round(x/step)*step,Math.round(y/step)*step,Math.round(z/step)*step];

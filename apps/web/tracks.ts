@@ -46,9 +46,9 @@ export const tracks=[
  {name:"Boost Canyon",difficulty:"Turbo · Höhenwechsel",group:"Rot",medals:[87,69,51,43]},
  {name:"Carbon Line",difficulty:"Mix · Flach",group:"Schwarz",medals:[112,89,66,56]},
  {name:"Skyhammer",difficulty:"Turbo · Doppelsprung",group:"Schwarz",medals:[104,82,61,52]},
- {name:"Frostbite",difficulty:"Mix · Höhenwechsel",group:"Schwarz",medals:[116,92,68,58]},
- {name:"Terminal Velocity",difficulty:"Mix · Sprung",group:"Schwarz",medals:[105,84,62,53]},
- {name:"World Final",difficulty:"Mix · Doppelsprung",group:"Schwarz",medals:[129,103,76,65]},
+ {name:"Frostbite",difficulty:"Wallride · 80°",group:"Schwarz",medals:[116,92,68,58]},
+ {name:"Terminal Velocity",difficulty:"Steilkurve · 40°",group:"Schwarz",medals:[105,84,62,53]},
+ {name:"World Final",difficulty:"360°-Looping · Turbo",group:"Schwarz",medals:[129,103,76,65]},
 ] as const;
 export const CUSTOM=255;
 export const medalNames=["Bronze","Silber","Gold","Autor"] as const;

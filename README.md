@@ -82,3 +82,13 @@ Continuous swept capsule contact (including segment endpoints), iterative earlie
 
 ## Formula car asset
 Original Blender 5.3 formula-style model with separate tire/rim/spoke components, sculpted monocoque, cambered wings, halo, driver and suspension detail. High and low GLB exports and editable .blend source are versioned. The game loads equivalent Blender-exported native interleaved meshes for WebGPU, preserving wheel ranges and liveries. Low resolution selects the low-detail mesh; procedural fallback remains available if an asset cannot load. Offline cache includes both meshes. Blender export succeeded; game rendering/build not tested.
+
+## Rapier3D migration (implementation)
+Pinned Rapier3D 0.22.0 with enhanced-determinism replaces the planar simulation. The same 120 Hz WASM binary serves client and server; a dynamic chassis with CCD, four suspension rays, contact forces, tire friction and gravity drives the car. Road ribbon frames are shared through WASM exports. Courses 48–50 now introduce wallride, banked turns and a complete laterally offset vertical loop. Arcade downforce is applied only during contact, with no centerline snapping. Handling, stability, loop traversability and performance are unverified: no game build or tests have been run.
+
+Full 3D orientation is preserved by quaternion interpolation for cameras, ghosts, spectators and peer vehicles. Protocol 4 compresses three position coordinates and four quaternion components into 16-byte keyframes or 9-byte delta frames. Old clients are rejected by protocol and WASM version. Local PB namespace is physics-6 because old replay geometry and physics are incompatible.
+
+## 3D route editor
+Grid-based ordered modules with editable elevation, banking, surface presets and ramp/steep-curve/wallride/turbo templates, undo/redo, collision-clearance and transition checks, v1 import migration, v2 JSON import/export, save, WebGPU offscreen 3D preview, and a test drive using the exact same sampled spatial route in Rapier. The custom track editor supports banked ramps and separated overpasses, not user-authored full inversion pieces. Campaign World Final provides the authored full loop. No build/test execution or playability verification.
+
+Advanced geometry safeguards: banking raises the road above the terrain; the loop has a compulsory checkpoint near its apex, and unsafe inverted checkpoints respawn at the last upright checkpoint (earlier checkpoints must be repeated). Metadata-only WASM selection builds route frames without allocating 50 Rapier worlds for campaign previews. Collider vertices are welded within each surface group. These are source-level measures; actual drivability and performance are unverified.
