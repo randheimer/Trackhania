@@ -113,7 +113,7 @@ impl World{
   for (i,m) in meshes.into_iter().enumerate(){m.insert(&mut colliders,ROAD_TAG+i as u128,[0.95,0.68,0.18,1.0][i]);}
   rails.insert(&mut colliders,RAIL_TAG,0.35);
   colliders.insert(ColliderBuilder::cuboid(310.,0.20,310.).translation(vector![0.,-0.35,0.]).friction(0.55).user_data(GRASS_TAG).build());
-  let f=route.frames[0];let p=route.nodes[0].p+f.up*(CENTER+0.07);
+  let f=route.frames[0];let p=route.nodes[0].p+f.up*(CENTER+0.07)+f.forward*2.5;
   let body=bodies.insert(RigidBodyBuilder::dynamic().position(Isometry::from_parts(Translation3::from(p.coords),f.rotation())).ccd_enabled(true).can_sleep(false).linear_damping(0.035).angular_damping(0.8).build());
   // Compact chassis collider, lower than wheel hubs and inside the visible body.
   colliders.insert_with_parent(ColliderBuilder::cuboid(0.69,0.16,1.72).mass(MASS).friction(0.38).restitution(0.05).build(),body,&mut bodies);
@@ -133,7 +133,7 @@ impl Race{
  pub fn respawn(&mut self){
   if self.finished{return}
   let mut i=self.route.gate(self.checkpoint.min(3));while self.checkpoint>0&&self.route.frames[i].up.y<0.85{self.checkpoint-=1;i=self.route.gate(self.checkpoint);}
-  let f=self.route.frames[i];let p=self.route.nodes[i].p+f.up*(CENTER+0.12)+f.forward*0.8;
+  let f=self.route.frames[i];let p=self.route.nodes[i].p+f.up*(CENTER+0.12)+f.forward*2.5;
   let b=&mut self.world.bodies[self.world.body];b.set_position(Isometry::from_parts(Translation3::from(p.coords),f.rotation()),true);b.set_linvel(vector![0.,0.,0.],true);b.set_angvel(vector![0.,0.,0.],true);b.reset_forces(true);b.reset_torques(true);
   self.progress=i as f32;self.surface=self.route.nodes[i].surface;self.steer=0.;self.boost=0;self.impact=0.;self.suspension=[0.;4];self.airborne=false;self.offroad=false;
  }
