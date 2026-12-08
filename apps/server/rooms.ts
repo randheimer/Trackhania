@@ -32,7 +32,7 @@ export const raceSocket={
    let r=rooms.get(code);
    if(m.token&&!r){send(ws,{type:"error",message:"Sitzung abgelaufen."});ws.close(1008);return;}
    if(!r){if(rooms.size>=128){ws.close(1013);return;}r={map:m.map,host:"",running:false,clients:new Set(),saved:new Map(),startAt:0,endAt:0,round:0};rooms.set(code,r);}
-   prune(r);clearTimeout(r.cleanup);
+   prune(r);
    const saved=typeof m.token==="string"?r.saved.get(m.token):undefined;
    if(m.token&&!saved){send(ws,{type:"error",message:"Sitzung abgelaufen."});ws.close(1008);return;}
    const spectator=saved?!!saved.data.spectator||r.running&&saved.data.raceRound!==r.round:!!m.spectator||r.running;
@@ -42,7 +42,7 @@ export const raceSocket={
    ws.data={...ws.data,...(saved?.data??{}),room:code,name:saved?.data.name??name,spectator,ready:false,last:0,lastCommand:now,leaving:false,token:crypto.randomUUID()+crypto.randomUUID(),slot:spectator?undefined:saved?.data.slot??Array.from({length:8},(_,i)=>i).find(i=>!used.has(i))};
    if(saved)r.saved.delete(m.token);
    if(!r.running||spectator){ws.data.finish=undefined;ws.data.pose=undefined;}
-   r.clients.add(ws);elect(r);
+   clearTimeout(r.cleanup);r.clients.add(ws);elect(r);
    send(ws,{type:"joined",id:ws.data.id,token:ws.data.token,resumed:!!saved,map:r.map,room:code,host:r.host,running:r.running,spectator,round:r.round,startAt:r.startAt,endAt:r.endAt,peers:snapshot(r),serverNow:now});
    publish(r);
    if(r.running)for(const p of drivers(r))if(p!==ws&&p.data.pose&&p.data.slot!==undefined)ws.send(encodePose(p.data.pose,p.data.slot));
@@ -65,5 +65,5 @@ export const raceSocket={
    ws.data.finish=now-r.startAt;publish(r);if(drivers(r).every(p=>p.data.finish!==undefined)&&!Array.from(r.saved.values()).some(s=>!s.data.spectator&&s.expires>now&&s.data.raceRound===r!.round&&s.data.finish===undefined))end(r);
   }
  },
- close(ws:ServerWebSocket<Client>){const code=ws.data.room,r=rooms.get(code);if(!r)return;r.clients.delete(ws);prune(r);if(!ws.data.leaving&&ws.data.token)r.saved.set(ws.data.token,{data:{...ws.data},expires:Date.now()+45000});elect(r);if(r.clients.size)publish(r);else cleanup(code,r);}
+ close(ws:ServerWebSocket<Client>){const code=ws.data.room,r=rooms.get(code);if(!r)return;r.clients.delete(ws);prune(r);if(!ws.data.leaving&&ws.data.token){if(r.saved.size>=16){const oldest=r.saved.keys().next().value;if(oldest)r.saved.delete(oldest);}r.saved.set(ws.data.token,{data:{...ws.data},expires:Date.now()+45000});}elect(r);if(r.clients.size)publish(r);else cleanup(code,r);}
 };

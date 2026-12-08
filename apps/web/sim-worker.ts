@@ -1,3 +1,4 @@
+export {};
 // The live race has a private WASM instance. No DOM or rendering work.
 type Sim={reset():void;respawn():void;step(g:number,b:number,s:number):void;state(i:number):number;select_track(i:number):void;custom_point(i:number,x:number,z:number):number;custom_commit():number};
 type Command={kind:"select";epoch:number;map:number;points?:number[][]}|{kind:"reset"|"respawn";epoch:number}|{kind:"step";epoch:number;count:number;gas:number;brake:number;steer:number};

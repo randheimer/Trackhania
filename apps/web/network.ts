@@ -11,7 +11,7 @@ export class Network{
  serverTime(){return performance.timeOrigin+performance.now()+this.offset;}
  connect(room:string,name:string,map:number,cb:(m:Msg)=>void,spectator=false){
   this.close();this.open(room,name,map,cb,spectator);}
- private open(room:string,name:string,map:number,cb:(m:Msg)=>void,spectator:boolean){const url=new URL("/race",location.href);url.protocol=location.protocol==="https:"?"wss:":"ws:";
+ private open(room:string,name:string,map:number,cb:(m:Msg)=>void,spectator:boolean){this.retry=undefined;const url=new URL("/race",location.href);url.protocol=location.protocol==="https:"?"wss:":"ws:";
   const ws=this.ws=new WebSocket(url);ws.binaryType="arraybuffer";
   const ping=()=>{if(this.ws===ws&&ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:"ping",t:performance.timeOrigin+performance.now()}));};
   ws.onopen=()=>{if(this.ws!==ws)return;ws.send(JSON.stringify({type:"join",room,name,map,spectator,token:this.token||undefined}));ping();this.pingTimer=setInterval(ping,1000);};
@@ -27,7 +27,7 @@ export class Network{
     cb(m);
    }catch{}
   };
-  ws.onerror=()=>{if(this.ws===ws)cb({type:"error",message:"Verbindung fehlgeschlagen."});};
+  ws.onerror=()=>{if(this.ws===ws&&!this.retryUntil)cb({type:"error",message:"Verbindung fehlgeschlagen."});};
   ws.onclose=e=>{if(this.ws!==ws)return;clearInterval(this.pingTimer);this.ws=undefined;this.id="";this.transitions.clear();this.lastPacket=undefined;if(this.token&&e.code!==1008){if(!this.retryUntil)this.retryUntil=performance.now()+35000;if(performance.now()<this.retryUntil){cb({type:"reconnecting",message:"Verbindung unterbrochen · Wiederverbindung…"});this.retry=setTimeout(()=>this.open(room,name,map,cb,spectator),1500);return;}}this.close();cb({type:"closed",message:"Verbindung getrennt."});};
  }
  send(pose:Pose){const now=performance.now();if(this.ws?.readyState!==WebSocket.OPEN||!this.id||!this.running||this.spectator||now-this.last<66||this.ws.bufferedAmount>8192)return;const buf=encodePose(pose),data=new Uint8Array(buf);if(this.lastPacket&&data.every((v,i)=>v===this.lastPacket![i])&&now-this.last<1000)return;this.last=now;this.lastPacket=data;this.ws.send(buf);}
@@ -35,6 +35,7 @@ export class Network{
  otherPoses(now:number):Pose[]{return this.peers.filter(p=>p.id!==this.id&&this.transitions.has(p.id)).map(p=>this.interpolate(p.id,now)!);}
  command(m:object){if(this.connected())this.ws!.send(JSON.stringify(m));}
  lobby(){return {connected:this.connected(),host:!!this.id&&this.id===this.host,spectator:this.spectator,ready:!!this.peers.find(p=>p.id===this.id)?.ready,running:this.running,allReady:this.peers.some(p=>!p.spectator)&&this.peers.filter(p=>!p.spectator).every(p=>p.ready),map:this.map,players:[...this.peers].sort((a,b)=>(a.finish??Infinity)-(b.finish??Infinity)).map(p=>p.name+(p.spectator?" · Zuschauer":"")+(p.id===this.host?" · Host":"")+(p.finish!==undefined?" · "+(p.finish/1000).toFixed(3)+" s (ungeprüft)":p.ready?" · Bereit":""))};}
+ reconnecting(){return this.retryUntil>0;}
  names(){return this.peers.map(p=>p.name);}
  connected(){return !!this.id&&this.ws?.readyState===WebSocket.OPEN;}
  close(){const old=this.ws;if(old?.readyState===WebSocket.OPEN)old.send(JSON.stringify({type:"leave"}));clearTimeout(this.retry);this.retry=undefined;this.token="";this.retryUntil=0;this.spectator=false;this.ws=undefined;clearInterval(this.pingTimer);this.pingTimer=undefined;this.id="";this.host="";this.running=false;this.peers=[];this.transitions.clear();this.lastPacket=undefined;this.bestRtt=Infinity;this.clockReady=false;this.offset=0;old?.close();}

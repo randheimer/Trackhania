@@ -62,3 +62,5 @@ Live Rust/WASM stepping runs in a dedicated worker with fixed 120 Hz steps in bo
 
 ## Room reconnect and spectators
 Temporary disconnections retry for up to 35 seconds using a rotated server-issued random resume token; disconnected sessions are kept for 45 seconds. Reconnect resumes a driver in the same round in the same open browser tab, or joins as spectator if the round changed. Spectators can join running rooms, watch a driver from an overhead camera, and cannot submit positions, ready flags or finish messages. Separate limits of eight drivers and eight spectators. Tokens are held in memory, not persisted across browser reload; no account or ranked validation. No build/test execution.
+
+Reconnect reservations are bounded per room; reconnect may be canceled from the lobby. Disconnected online runs remain separate from local PBs. Physics stepping is dispatched by the existing render-frame accumulator, rather than an independent worker timer.
