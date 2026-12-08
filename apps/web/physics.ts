@@ -1,5 +1,5 @@
 import type {Vec} from "./math";
-const STRIDE=17;
+const STRIDE=21;
 type Reply={kind:string;epoch:number;data?:Float32Array;message?:string};
 export class Physics{
  private worker=new Worker("/sim-worker.js",{type:"module"});

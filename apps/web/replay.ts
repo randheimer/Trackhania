@@ -4,7 +4,7 @@ export type Pose=[number,number,number,number,number];
 export type Sample=[number,number,number,number,number,number];
 export type RecordData={ticks:number,samples:Sample[];splits?:number[]};
 const LIMIT=7200;
-const key=(map:number|string)=>"trackhania:physics-4:"+map;
+const key=(map:number|string)=>"trackhania:physics-5:"+map;
 export function loadRecord(map:number|string):RecordData|null{
  try{
   const v=JSON.parse(storage.getItem(key(map))??"null") as RecordData|null;
