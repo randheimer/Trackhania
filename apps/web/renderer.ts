@@ -75,15 +75,15 @@ export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[],surface
   const next=device.createBuffer({size:data.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
   device.queue.writeBuffer(next,0,data);const old=staticBuf;staticBuf=next;track=data;
   void device.queue.onSubmittedWorkDone().then(()=>old.destroy());eye=undefined;
- },resetCamera(){eye=undefined;travel=0;},draw(x:number,z:number,yaw:number,speed:number,dt:number,close:boolean,ghost?:Pose,y=0,pitch=0,peers:Pose[]=[],steer=0,distance=0){
+ },resetCamera(){eye=undefined;travel=0;},draw(x:number,z:number,yaw:number,speed:number,dt:number,close:boolean,ghost?:Pose,y=0,pitch=0,peers:Pose[]=[],steer=0,distance=0,overhead=false){
   if(lost)return;
   const scale=Math.min(devicePixelRatio,1.5)*resolution;
   const w=Math.min(device.limits.maxTextureDimension2D,Math.max(1,Math.floor(canvas.clientWidth*scale))),h=Math.min(device.limits.maxTextureDimension2D,Math.max(1,Math.floor(canvas.clientHeight*scale)));
   if(!depth||w!==canvas.width||h!==canvas.height){canvas.width=w;canvas.height=h;depth?.destroy();depth=device.createTexture({size:[w,h],format:"depth24plus",usage:GPUTextureUsage.RENDER_ATTACHMENT});}
   const dx=Math.sin(yaw),dz=Math.cos(yaw),dist=close?5.8:8.2+speed*.009;
-  const targetEye:Vec=[x-dx*dist,y+(close?2.15:4.15),z-dz*dist];
+  const targetEye:Vec=overhead?[x-dx*14+dz*18,y+28,z-dz*14-dx*18]:[x-dx*dist,y+(close?2.15:4.15),z-dz*dist];
   if(!eye)eye=targetEye;else {const a=1-Math.exp(-dt*12);for(let i=0;i<3;i++)eye[i]+=(targetEye[i]-eye[i])*a;}
-  const vp=camera(eye,[x+dx*5,y+1.10+pitch*2,z+dz*5],w/h,1.05+Math.min(speed/350,.8)*.16);
+  const vp=camera(eye,overhead?[x,y,z]:[x+dx*5,y+1.10+pitch*2,z+dz*5],w/h,1.05+Math.min(speed/350,.8)*.16);
   uniforms.set(vp,0);uniforms.set([eye[0],eye[1],eye[2],1,x,y,z,yaw],16);device.queue.writeBuffer(uniform,0,uniforms);
   travel=(travel+distance)%10000;animateWheels(steer);transform(wheelBase,carData,x,z,yaw,y,pitch);device.queue.writeBuffer(dynamic,0,carData);
   const ghosts=(ghost?[ghost,...peers]:peers).slice(0,8);for(let i=0;i<ghosts.length;i++){transform(ghostBase,ghostData,...ghosts[i]);device.queue.writeBuffer(ghostBuf,i*ghostData.byteLength,ghostData);}

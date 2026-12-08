@@ -9,6 +9,7 @@ import {setupMenu} from "./menu";
 import {Network} from "./network";
 import {Controls} from "./controls";
 import {setupLiveries} from "./liveries";
+import {Playback} from "./playback";
 type Sim={reset():void;respawn():void;step(g:number,b:number,s:number):void;state(i:number):number;track_x(i:number):number;track_z(i:number):number;track_y(i:number):number;track_gap(i:number):number;track_rail(i:number):number;select_track(i:number):void;track_surface(i:number):number;custom_point(i:number,x:number,z:number):number;custom_commit():number};
 const el=(s:string)=>document.querySelector<HTMLElement>(s)!;
 const message=el("#message"),speedEl=el("#speed"),timeEl=el("#time"),cpEl=el("#cp"),bestEl=el("#best");
@@ -64,10 +65,12 @@ async function main(){
  const enableAudio=()=>{void audio.enable().catch(()=>{el("#audio-status").textContent="Audio konnte nicht aktiviert werden.";});};
  el("#audio-enable").addEventListener("click",enableAudio);
  const network=new Network();let inLobby=false;let raceStart=0,raceEnd=0,onlineFinished=false;
+ const playback=new Playback(()=>{paused=true;held.clear();acc=0;menu.showRecords();},()=>renderer.resetCamera());
  const menu=setupMenu(previews,{
+  watch(i){choose(i);menu.setSelected(i);paused=true;if(record)playback.start(record);},
   choose(i){choose(i);menu.setSelected(i);enableAudio();},
   resume(){if(inLobby)return;paused=false;held.clear();acc=0;enableAudio();},
-  editor(){if(network.connected()){network.close();inLobby=false;menu.setOnline("Nicht verbunden",[],false);el("#online-hud").hidden=true;}el("#editor-open").click();},
+  editor(){if(network.connected()){network.close();raceStart=0;raceEnd=0;onlineFinished=false;inLobby=false;menu.setOnline("Nicht verbunden",[],false);el("#online-hud").hidden=true;}el("#editor-open").click();},
   settings(){settings.showModal();enableAudio();},
   leave(){inLobby=false;raceStart=0;raceEnd=0;onlineFinished=false;network.close();menu.setOnline("Nicht verbunden",[],false);el("#online-hud").hidden=true;},
   ready(){network.command({type:"ready",ready:!network.lobby().ready});},
@@ -90,6 +93,7 @@ async function main(){
  addEventListener("pointerdown",enableAudio);
  el("#restart").addEventListener("click",()=>{if(!inLobby&&!raceStart)reset();});
  addEventListener("keydown",e=>{
+  if(playback.active()){if(e.code==="Escape"){e.preventDefault();playback.stop();}return;}
   if(editor.open||settings.open||e.target instanceof HTMLSelectElement||e.target instanceof HTMLInputElement||(!controls.accepts(e.code)&&e.code!=="Escape"))return;
   if(menu.isOpen()){if(e.code==="Escape"&&!inLobby&&!e.repeat&&!el("#resume-tile").hidden){menu.hide();paused=false;held.clear();acc=0;enableAudio();e.preventDefault();}return;}e.preventDefault();held.add(e.code);if(e.repeat)return;
   if(controls.matches("restart",e.code)&&!raceStart)reset();
@@ -98,13 +102,14 @@ async function main(){
   if(e.code==="Escape"){paused=true;held.clear();acc=0;menu.show();}
  });
  addEventListener("keyup",e=>held.delete(e.code));
- const pause=()=>{held.clear();paused=true;acc=0;if(!menu.isOpen()&&!editor.open&&!settings.open)menu.show();};
+ const pause=()=>{if(playback.active())return;held.clear();paused=true;acc=0;if(!menu.isOpen()&&!editor.open&&!settings.open)menu.show();};
  for(const dialog of [editor,settings]){dialog.addEventListener("close",()=>{held.clear();acc=0;last=performance.now();});}
  el("#editor-open").addEventListener("click",()=>{held.clear();acc=0;});
  addEventListener("blur",pause);document.addEventListener("visibilitychange",()=>{if(document.hidden)pause();});
  function frame(now:number){
   const dt=Math.max(0,(now-last)/1000);last=now;
   if(dt>.25){acc=0;held.clear();}
+  if(playback.active()){const r=playback.frame(dt);if(r){const [x,z,yaw,y,pitch]=r.pose;renderer.draw(x,z,yaw,r.kmh,Math.min(dt,.1),r.mode===1,undefined,y,pitch,[],0,0,r.mode===2);audio.update(0,0,0,false,false,false);}requestAnimationFrame(frame);return;}
   const {gas,brake,steer}=controls.input(held,navigator.getGamepads?.()[0]);
   const until=raceStart?raceStart-network.serverTime():0;
   const raceExpired=!!raceEnd&&network.serverTime()>=raceEnd;

@@ -32,7 +32,7 @@ export class Network{
  finish(){this.command({type:"finish",round:this.round});}
  otherPoses(now:number):Pose[]{return this.peers.filter(p=>p.id!==this.id&&this.transitions.has(p.id)).map(p=>this.interpolate(p.id,now)!);}
  command(m:object){if(this.connected())this.ws!.send(JSON.stringify(m));}
- lobby(){return {connected:this.connected(),host:this.id===this.host,ready:!!this.peers.find(p=>p.id===this.id)?.ready,running:this.running,allReady:this.peers.length>0&&this.peers.every(p=>p.ready),map:this.map,players:this.peers.map(p=>p.name+(p.id===this.host?" · Host":"")+(p.finish!==undefined?" · "+(p.finish/1000).toFixed(3)+" s (ungeprüft)":p.ready?" · Bereit":""))};}
+ lobby(){return {connected:this.connected(),host:this.id===this.host,ready:!!this.peers.find(p=>p.id===this.id)?.ready,running:this.running,allReady:this.peers.length>0&&this.peers.every(p=>p.ready),map:this.map,players:[...this.peers].sort((a,b)=>(a.finish??Infinity)-(b.finish??Infinity)).map(p=>p.name+(p.id===this.host?" · Host":"")+(p.finish!==undefined?" · "+(p.finish/1000).toFixed(3)+" s (ungeprüft)":p.ready?" · Bereit":""))};}
  names(){return this.peers.map(p=>p.name);}
  connected(){return !!this.id&&this.ws?.readyState===WebSocket.OPEN;}
  close(){const old=this.ws;this.ws=undefined;clearInterval(this.pingTimer);this.pingTimer=undefined;this.id="";this.host="";this.running=false;this.peers=[];this.transitions.clear();this.lastPacket=undefined;this.bestRtt=Infinity;this.clockReady=false;this.offset=0;old?.close();}
