@@ -1,0 +1,65 @@
+import {tracks,medalFor} from "./tracks";
+import {loadRecord} from "./replay";
+import type {Vec} from "./math";
+type Page="home"|"solo"|"online"|"records";
+type Hooks={choose:(i:number)=>void;resume:()=>void;editor:()=>void;settings:()=>void;join:(room:string,name:string,map:number)=>void;leave:()=>void};
+type Preview={points:Vec[];gaps:boolean[]};
+const q=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!;
+const svgNS="http://www.w3.org/2000/svg";
+function preview(p:Preview){
+ const svg=document.createElementNS(svgNS,"svg");svg.setAttribute("viewBox","0 0 300 160");svg.setAttribute("aria-hidden","true");
+ const minX=Math.min(...p.points.map(v=>v[0])),maxX=Math.max(...p.points.map(v=>v[0])),minZ=Math.min(...p.points.map(v=>v[2])),maxZ=Math.max(...p.points.map(v=>v[2]));
+ const scale=Math.min(250/Math.max(1,maxX-minX),125/Math.max(1,maxZ-minZ));
+ const pos=(v:Vec)=>[150+(v[0]-(minX+maxX)/2)*scale,80-(v[2]-(minZ+maxZ)/2)*scale];
+ const line=(d:string,c:string,w:string,dash="")=>{const el=document.createElementNS(svgNS,"path");el.setAttribute("d",d);el.setAttribute("fill","none");el.setAttribute("stroke",c);el.setAttribute("stroke-width",w);el.setAttribute("stroke-linecap","round");el.setAttribute("stroke-linejoin","round");if(dash)el.setAttribute("stroke-dasharray",dash);svg.append(el);};
+ const d=p.points.map((v,i)=>(i?"L":"M")+pos(v).join(",")).join(" ");
+ line(d,"#101a23","12");line(d,"#e1e6e9","5");
+ for(let i=0;i<p.gaps.length-1;i++)if(p.gaps[i])line("M"+pos(p.points[i]).join(",")+" L"+pos(p.points[i+1]).join(","),"#e4ad43","5","3 4");
+ for(const [i,c] of [[0,"#58ca97"],[48,"#76bded"],[64,"#76bded"],[112,"#76bded"],[127,"#ed6358"]] as const){const el=document.createElementNS(svgNS,"circle");const [x,y]=pos(p.points[i]);el.setAttribute("cx",String(x));el.setAttribute("cy",String(y));el.setAttribute("r","4");el.setAttribute("fill",c);svg.append(el);}
+ return svg;
+}
+function time(t:number){const ms=Math.floor(t*1000/120);return Math.floor(ms/60000).toString().padStart(2,"0")+":"+Math.floor(ms/1000%60).toString().padStart(2,"0")+"."+String(ms%1000).padStart(3,"0");}
+export function setupMenu(previews:Preview[],h:Hooks){
+ const root=q("#main-menu"),grid=q("#course-grid"),recordGrid=q("#record-grid"),hero=q("#featured-map");
+ let page:Page="home",selected=0,tier="Alle",started=false,online=false;
+ const room=q<HTMLInputElement>("#room-code"),name=q<HTMLInputElement>("#player-name"),onlineMap=q<HTMLSelectElement>("#online-track");
+ try{name.value=localStorage.getItem("trackhania:player")??"";}catch{}
+ tracks.forEach((t,i)=>onlineMap.add(new Option(String(i+1).padStart(2,"0")+" · "+t.name,String(i))));
+ const refresh=()=>{
+  const t=tracks[selected];hero.replaceChildren(preview(previews[selected]));
+  q("#featured-name").textContent=String(selected+1).padStart(2,"0")+" / "+t.name;
+  q("#featured-type").textContent=t.group+" · "+t.difficulty;
+  const records=tracks.map((_,i)=>loadRecord(i));
+  q("#campaign-count").textContent=records.filter(Boolean).length+" / "+tracks.length+" Strecken";
+  q("#resume-tile").hidden=!started;
+  grid.replaceChildren();
+  tracks.forEach((track,i)=>{
+   if(tier!=="Alle"&&tier!==track.group)return;
+   const b=document.createElement("button");b.className="course-card";b.type="button";b.dataset.tier=track.group;
+   const top=document.createElement("div");top.className="course-preview";top.append(preview(previews[i]));
+   const index=document.createElement("span");index.className="course-index";index.textContent=String(i+1).padStart(2,"0");top.append(index);
+   const desc=document.createElement("div");desc.className="course-desc";const title=document.createElement("strong");title.textContent=track.name;const meta=document.createElement("small");meta.textContent=track.difficulty;
+   const pb=document.createElement("span");pb.className="course-pb";pb.textContent=records[i]?time(records[i]!.ticks)+" · "+medalFor(i,records[i]!.ticks):"Noch keine Zeit";
+   desc.append(title,meta,pb);b.append(top,desc);b.addEventListener("click",()=>{selected=i;started=true;h.leave();h.choose(i);hide();});grid.append(b);
+  });
+  recordGrid.replaceChildren();
+  tracks.forEach((t,i)=>{const r=records[i];if(!r)return;const row=document.createElement("div");row.className="record-row";const n=document.createElement("strong"),v=document.createElement("span");n.textContent=String(i+1).padStart(2,"0")+"  "+t.name;v.textContent=time(r.ticks)+"  /  "+medalFor(i,r.ticks);row.append(n,v);recordGrid.append(row);});
+  if(!recordGrid.children.length){const p=document.createElement("p");p.textContent="Noch keine abgeschlossene Strecke.";recordGrid.append(p);}
+ };
+ const showPage=(p:Page)=>{page=p;root.dataset.page=p;root.querySelectorAll<HTMLElement>("[data-menu-page]").forEach(v=>v.hidden=v.dataset.menuPage!==p);root.querySelectorAll<HTMLButtonElement>("[data-nav]").forEach(b=>b.setAttribute("aria-current",String(b.dataset.nav===p)));refresh();};
+ function show(){root.hidden=false;document.body.classList.add("menu-open");showPage("home");}
+ function hide(){root.hidden=true;document.body.classList.remove("menu-open");}
+ root.querySelectorAll<HTMLButtonElement>("[data-nav]").forEach(b=>b.addEventListener("click",()=>showPage(b.dataset.nav as Page)));
+ root.querySelectorAll<HTMLButtonElement>("[data-tier]").forEach(b=>b.addEventListener("click",()=>{tier=b.dataset.tier!;root.querySelectorAll<HTMLButtonElement>(".tier-button").forEach(v=>v.setAttribute("aria-pressed",String(v===b)));refresh();}));
+ q("#solo-tile").addEventListener("click",()=>showPage("solo"));
+ q("#online-tile").addEventListener("click",()=>showPage("online"));
+ q("#record-tile").addEventListener("click",()=>showPage("records"));
+ q("#editor-tile").addEventListener("click",h.editor);
+ q("#settings-tile").addEventListener("click",h.settings);
+ q("#featured-play").addEventListener("click",()=>{started=true;h.leave();h.choose(selected);hide();});
+ q("#resume-tile").addEventListener("click",()=>{h.resume();hide();});
+ q("#join-room").addEventListener("click",()=>{const player=name.value.trim();if(!player||!/^[A-Za-z0-9_-]{1,16}$/.test(room.value.trim())){q("#online-status").textContent="Name und Raumcode (1–16 Zeichen, A–Z, 0–9, _ oder -) eingeben.";return;}try{localStorage.setItem("trackhania:player",player);}catch{}q("#online-status").textContent="Verbinde…";h.join(room.value.trim().toUpperCase(),player,Number(onlineMap.value));});
+ q("#leave-room").addEventListener("click",h.leave);
+ show();
+ return {show,hide,isOpen:()=>!root.hidden,setSelected(i:number){if(tracks[i])selected=i;},markStarted(){started=true;},setOnline(status:string,players:string[],connected:boolean){online=connected;q("#online-status").textContent=status;q("#room-players").replaceChildren(...players.map(p=>{const el=document.createElement("li");el.textContent=p;return el;}));q<HTMLButtonElement>("#leave-room").hidden=!online;},page:()=>page};
+}
