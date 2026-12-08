@@ -71,3 +71,6 @@ Online drivers send versioned 8-byte control batches (quantized gas/brake/steer,
 An invalid input sequence is shown explicitly and cannot create a record. If a reconnect reveals a mismatch between dispatched and accepted inputs, the client stops that attempt instead of silently resuming a divergent simulation. No authenticated account system or competitive anti-bot guarantee.
 
 Each persisted best also stores its bounded versioned binary input replay for later server-side audit; proofs and hashed guest IDs are not exposed by the leaderboard API.
+
+## Stadium and render upgrade
+Five stadium layouts with distinct city, wooded, glacier, canyon and industrial silhouettes, colored seating, grandstand variation and track markings. Scenery is outside playable geometry. Balanced/high rendering adds a local directional 2048² shadow pass and 3x3 comparison filtering, low retains contact shadows, material response remains approximate (not a full PBR texture pipeline). Network protocol 3 uses 7-byte signed pose deltas when in range, full 12-byte keyframes at least once per second while transmitting, per-recipient baselines and bounded backpressure. No builds, tests, GPU acceptance or measured bandwidth.

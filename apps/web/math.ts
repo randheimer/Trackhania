@@ -12,3 +12,10 @@ export function camera(eye:Vec,target:Vec,aspect:number,fov:number):Float32Array
  for(let c=0;c<4;c++)for(let r=0;r<4;r++)for(let k=0;k<4;k++)out[c*4+r]+=p[k*4+r]*v[c*4+k];
  return out;
 }
+
+export function sunCamera(center:Vec,extent:number):Float32Array{
+ const z=norm([-.45,.82,.34]),x=norm(cross([0,1,0],z)),y=cross(z,x);
+ const eye:Vec=[center[0]+z[0]*110,center[1]+z[1]*110,center[2]+z[2]*110];
+ const near=1,far=240,inv=1/(near-far);
+ return new Float32Array([x[0]/extent,y[0]/extent,z[0]*inv,0,x[1]/extent,y[1]/extent,z[1]*inv,0,x[2]/extent,y[2]/extent,z[2]*inv,0,-dot(x,eye)/extent,-dot(y,eye)/extent,(-dot(z,eye)+near)*inv,1]);
+}

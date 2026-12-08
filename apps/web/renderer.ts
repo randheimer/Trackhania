@@ -1,4 +1,4 @@
-import {camera,type Vec} from "./math";
+import {camera,sunCamera,type Vec} from "./math";
 import {makeTrack,makeCar} from "./mesh";
 import type {Pose} from "./replay";
 import {liveries} from "./liveries";
@@ -12,6 +12,9 @@ export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[],surface
  const format=navigator.gpu.getPreferredCanvasFormat();ctx.configure({device,format,alphaMode:"opaque"});
  const shader=device.createShaderModule({code:
  `struct Uniforms { vp:mat4x4<f32>, eye:vec4<f32>, car:vec4<f32> }; @group(0) @binding(0) var<uniform> u:Uniforms;
+ @group(1) @binding(0) var<uniform> lightVP:mat4x4<f32>;
+ @group(1) @binding(1) var shadowMap:texture_depth_2d;
+ @group(1) @binding(2) var shadowSampler:sampler_comparison;
  struct Out { @builtin(position) pos:vec4<f32>, @location(0) color:vec3<f32>, @location(1) world:vec3<f32> };
  @vertex fn vehicle(@location(0) p:vec3<f32>,@location(1) c:vec3<f32>,@location(2) wheel:vec4<f32>,@location(3) a:vec4<f32>,@location(4) b:vec4<f32>)->Out{
  var local=p;
@@ -35,12 +38,19 @@ export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[],surface
  if(dot(n,view)<0.0){n=-n;}
  let sun=normalize(vec3<f32>(-0.45,0.82,0.34));
  let light=max(dot(n,sun),0.0);
+ let lp=lightVP*vec4<f32>(i.world,1.0);let uv=vec2<f32>(lp.x*.5+.5,.5-lp.y*.5);
+ var visibility=1.0;
+ if(u.eye.w>0.5 && u.car.x<9999.0 && all(uv>vec2<f32>(0.002)) && all(uv<vec2<f32>(0.998)) && lp.z>0.0 && lp.z<1.0){
+  let texel=1.0/vec2<f32>(textureDimensions(shadowMap));let bias=0.0007+0.0014*(1.0-light);var sum=0.0;
+  for(var iy:i32=-1;iy<=1;iy++){for(var ix:i32=-1;ix<=1;ix++){sum+=textureSampleCompareLevel(shadowMap,shadowSampler,uv+vec2<f32>(f32(ix),f32(iy))*texel,lp.z-bias);}}
+  visibility=sum/9.0;
+ }
  let ground=abs(n.y)>0.7 && (i.world.y<0.08 || abs(i.world.y-u.car.y)<0.14);
  let grain=hash(floor(i.world.xz*24.0));
  let base=select(i.color,i.color*(0.975+grain*0.05),ground);
  let h=normalize(sun+view);
- let spec=pow(max(dot(n,h),0.0),select(32.0,12.0,ground))*select(0.18,0.025,ground);
- var rgb=base*(0.52+0.52*light)+vec3<f32>(spec);
+ let metallic=select(0.18,0.025,ground);let spec=pow(max(dot(n,h),0.0),select(48.0,12.0,ground))*metallic*visibility;
+ var rgb=base*(0.40+0.60*light*visibility)+vec3<f32>(spec);
  if(ground && abs(i.world.y-u.car.y)<0.22){
   let d=i.world.xz-u.car.xz;
   let c=cos(u.car.w);let s=sin(u.car.w);
@@ -52,11 +62,19 @@ export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[],surface
  rgb=mix(rgb,vec3<f32>(0.62,0.74,0.83),fog*0.62);
  return vec4<f32>(rgb,1.0);}`});
  const layout=device.createBindGroupLayout({entries:[{binding:0,visibility:GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT,buffer:{type:"uniform"}}]});
- const pipelineLayout=device.createPipelineLayout({bindGroupLayouts:[layout]});
+ const shadowLayout=device.createBindGroupLayout({entries:[{binding:0,visibility:GPUShaderStage.FRAGMENT,buffer:{type:"uniform"}},{binding:1,visibility:GPUShaderStage.FRAGMENT,texture:{sampleType:"depth"}},{binding:2,visibility:GPUShaderStage.FRAGMENT,sampler:{type:"comparison"}}]});
+ const pipelineLayout=device.createPipelineLayout({bindGroupLayouts:[layout,shadowLayout]});
+ const depthLayout=device.createPipelineLayout({bindGroupLayouts:[layout]});
+ const shadowSize=2048;
+ const shadow=device.createTexture({size:[shadowSize,shadowSize],format:"depth32float",usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING});
+ const lightUniform=device.createBuffer({size:96,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+ const lightGroup=device.createBindGroup({layout,entries:[{binding:0,resource:{buffer:lightUniform}}]});
+ const shadowGroup=device.createBindGroup({layout:shadowLayout,entries:[{binding:0,resource:{buffer:lightUniform,size:64}},{binding:1,resource:shadow.createView()},{binding:2,resource:device.createSampler({compare:"less-equal",magFilter:"linear",minFilter:"linear"})}]});
  const baseAttributes:GPUVertexAttribute[]=[{shaderLocation:0,offset:0,format:"float32x3"},{shaderLocation:1,offset:12,format:"float32x3"}];
- const createPipeline=(vehicle:boolean,samples:number)=>device.createRenderPipeline({layout:pipelineLayout,vertex:{module:shader,entryPoint:vehicle?"vehicle":"vs",buffers:vehicle?[{arrayStride:40,attributes:[...baseAttributes,{shaderLocation:2,offset:24,format:"float32x4"}]},{arrayStride:32,stepMode:"instance",attributes:[{shaderLocation:3,offset:0,format:"float32x4"},{shaderLocation:4,offset:16,format:"float32x4"}]}]:[{arrayStride:24,attributes:baseAttributes}]},fragment:{module:shader,entryPoint:"fs",targets:[{format}]},primitive:{topology:"triangle-list"},depthStencil:{format:"depth24plus",depthWriteEnabled:true,depthCompare:"less"},multisample:{count:samples}});
+ const createPipeline=(vehicle:boolean,samples:number,shadowPass=false)=>device.createRenderPipeline({layout:shadowPass?depthLayout:pipelineLayout,vertex:{module:shader,entryPoint:vehicle?"vehicle":"vs",buffers:vehicle?[{arrayStride:40,attributes:[...baseAttributes,{shaderLocation:2,offset:24,format:"float32x4"}]},{arrayStride:32,stepMode:"instance",attributes:[{shaderLocation:3,offset:0,format:"float32x4"},{shaderLocation:4,offset:16,format:"float32x4"}]}]:[{arrayStride:24,attributes:baseAttributes}]},fragment:shadowPass?undefined:{module:shader,entryPoint:"fs",targets:[{format}]},primitive:{topology:"triangle-list"},depthStencil:{format:shadowPass?"depth32float":"depth24plus",depthWriteEnabled:true,depthCompare:"less",depthBias:shadowPass?2:0,depthBiasSlopeScale:shadowPass?1.5:0},multisample:{count:samples}});
  const pipeline=createPipeline(false,1),vehiclePipeline=createPipeline(true,1);
  const aaPipeline=createPipeline(false,4),aaVehiclePipeline=createPipeline(true,4);
+ const shadowPipeline=createPipeline(false,1,true),shadowVehicle=createPipeline(true,1,true);
  const uniform=device.createBuffer({size:96,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
  const group=device.createBindGroup({layout,entries:[{binding:0,resource:{buffer:uniform}}]});
  let track=new Float32Array(makeTrack(points,surfaces,gaps,closed,rails).data);
@@ -92,7 +110,7 @@ export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[],surface
     device.queue.writeBuffer(vb,0,data);device.queue.writeBuffer(ub,0,u);
     const bg=device.createBindGroup({layout,entries:[{binding:0,resource:{buffer:ub}}]});
     const enc=device.createCommandEncoder(),pass=enc.beginRenderPass({colorAttachments:[{view:tex.createView(),clearValue:{r:.52,g:.70,b:.86,a:1},loadOp:"clear",storeOp:"store"}],depthStencilAttachment:{view:d.createView(),depthClearValue:1,depthLoadOp:"clear",depthStoreOp:"discard"}});
-    pass.setPipeline(pipeline);pass.setBindGroup(0,bg);pass.setVertexBuffer(0,vb);pass.draw(data.length/6);pass.end();enc.copyTextureToBuffer({texture:tex},{buffer:read,bytesPerRow},[w,h]);device.queue.submit([enc.finish()]);
+    pass.setPipeline(pipeline);pass.setBindGroup(0,bg);pass.setBindGroup(1,shadowGroup);pass.setVertexBuffer(0,vb);pass.draw(data.length/6);pass.end();enc.copyTextureToBuffer({texture:tex},{buffer:read,bytesPerRow},[w,h]);device.queue.submit([enc.finish()]);
     await read.mapAsync(GPUMapMode.READ);const src=new Uint8Array(read.getMappedRange()),out=new Uint8ClampedArray(src.length);out.set(src);
     if(format.startsWith("bgra"))for(let i=0;i<out.length;i+=4){const t=out[i];out[i]=out[i+2];out[i+2]=t;}read.unmap();return new ImageData(out,w,h);
    }finally{vb.destroy();tex.destroy();d.destroy();ub.destroy();read.destroy();}
@@ -116,14 +134,21 @@ export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[],surface
   const targetEye:Vec=overhead?[x-dx*14+dz*18,y+28,z-dz*14-dx*18]:[x-dx*dist,y+(close?2.15:4.15),z-dz*dist];
   if(!eye)eye=targetEye;else {const a=1-Math.exp(-dt*12);for(let i=0;i<3;i++)eye[i]+=(targetEye[i]-eye[i])*a;}
   const vp=camera(eye,overhead?[x,y,z]:[x+dx*5,y+1.10+pitch*2,z+dz*5],w/h,1.05+Math.min(speed/350,.8)*.16);
-  uniforms.set(vp,0);uniforms.set([eye[0],eye[1],eye[2],1,x,y,z,yaw],16);device.queue.writeBuffer(uniform,0,uniforms);
+  uniforms.set(vp,0);uniforms.set([eye[0],eye[1],eye[2],resolution>=1?1:0,x,y,z,yaw],16);device.queue.writeBuffer(uniform,0,uniforms);
   travel=(travel+distance)%10000;instances.set([x,z,yaw,y,pitch,steer,travel,0],0);
   let count=1;if(ghost){instances.set([ghost[0],ghost[1],ghost[2],ghost[3],ghost[4],0,0,1],count++*8);}
   for(const p of peers){if(count>=9)break;instances.set([p[0],p[1],p[2],p[3],p[4],0,0,1],count++*8);}
   device.queue.writeBuffer(instanceBuffer,0,instances,0,count*8);
   const encoder=device.createCommandEncoder(),view=ctx.getCurrentTexture().createView();
+  if(resolution>=1){
+   const span=75,step=span*2/shadowSize;const c:Vec=[Math.round(x/step)*step,Math.round(y/step)*step,Math.round(z/step)*step];
+   const lightData=new Float32Array(24);lightData.set(sunCamera(c,span));device.queue.writeBuffer(lightUniform,0,lightData);
+   const sh=encoder.beginRenderPass({colorAttachments:[],depthStencilAttachment:{view:shadow.createView(),depthClearValue:1,depthLoadOp:"clear",depthStoreOp:"store"}});
+   sh.setPipeline(shadowPipeline);sh.setBindGroup(0,lightGroup);sh.setVertexBuffer(0,staticBuf);sh.draw(track.length/6);
+   sh.setPipeline(shadowVehicle);sh.setVertexBuffer(0,carBuffer);sh.setVertexBuffer(1,instanceBuffer);sh.draw(carBase.length/10,count);sh.end();
+  }
   const pass=encoder.beginRenderPass({colorAttachments:[{view:msaa?msaa.createView():view,resolveTarget:msaa?view:undefined,clearValue:{r:.52,g:.70,b:.86,a:1},loadOp:"clear",storeOp:msaa?"discard":"store"}],depthStencilAttachment:{view:depth.createView(),depthClearValue:1,depthLoadOp:"clear",depthStoreOp:"discard"}});
-  pass.setPipeline(msaa?aaPipeline:pipeline);pass.setBindGroup(0,group);pass.setVertexBuffer(0,staticBuf);pass.draw(track.length/6);
+  pass.setPipeline(msaa?aaPipeline:pipeline);pass.setBindGroup(0,group);pass.setBindGroup(1,shadowGroup);pass.setVertexBuffer(0,staticBuf);pass.draw(track.length/6);
   pass.setPipeline(msaa?aaVehiclePipeline:vehiclePipeline);pass.setVertexBuffer(0,carBuffer);pass.setVertexBuffer(1,instanceBuffer);pass.draw(carBase.length/10,count);pass.end();device.queue.submit([encoder.finish()]);
 
  }};

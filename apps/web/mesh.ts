@@ -68,6 +68,7 @@ export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],close
    }
   }
   if(surface===0){
+   if(i%3===0)m.quad(edge(i,-.09,.016),edge(i,.09,.016),edge(j,.09,.016),edge(j,-.09,.016),[.75,.78,.80]);
    for(const s of [-1,1])m.quad(edge(i,s*2.7,.009),edge(i,s*3.1,.009),edge(j,s*3.1,.009),edge(j,s*2.7,.009),[.22,.24,.26]);
   }
   for(const s of [-1,1]){
@@ -93,16 +94,30 @@ export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],close
   m.quad(edge(i,-8,0),edge(i,8,0),end(edge(i,8,0)),end(edge(i,-8,0)),[.25,.28,.32]);
   for(let k=0;k<16;k++){const a=edge(i,-8+k,.025),b=edge(i,-7+k,.025),c:Color=k%2?[.94,.94,.94]:[.06,.07,.08];m.quad(a,b,[b[0]+dx/l,b[1],b[2]+dz/l],[a[0]+dx/l,a[1],a[2]+dz/l],c);}
  }
+ // Distinct stadium layouts. Scenery stays outside the playable course and recovery area.
+ const stadium=Math.floor(theme/5)%5;
+ const accent:Color=[[.80,.14,.12],[.14,.48,.30],[.10,.40,.73],[.90,.55,.12],[.45,.31,.65]][themeId] as Color;
+ 
+ const rng=(i:number)=>{const a=Math.sin((i+1)*127.1+(theme+1)*311.7)*43758.5453;return a-Math.floor(a);};
+ for(let i=0;i<24;i++){
+  const a=i/24*Math.PI*2,r=267+rng(i)*15,x=Math.cos(a)*r,z=Math.sin(a)*r,rot=Math.PI/2-a;
+  if(stadium===0){m.box(x,0,z,18,8+rng(i+30)*14,12,[.24,.29,.34],rot);m.box(x,4,z,17,.4,12,accent,rot);}
+  else if(stadium===1){const h=7+rng(i+30)*10;m.box(x,0,z,1.3,h,1.3,[.25,.17,.10]);for(let k=0;k<4;k++)m.box(x,h*.35+k*h*.14,z,8-k*1.5,h*.18,8-k*1.5,[.12,.28+k*.035,.14],rot);}
+  else if(stadium===2){m.box(x,-.1,z,24,7+rng(i+30)*19,16,[.51,.64,.70],rot);m.box(x,6,z,24,.5,16,[.80,.88,.90],rot);}
+  else if(stadium===3){for(let k=0;k<3;k++)m.box(x+k*2,0,z,19-k*4,4+k*3,14-k*3,[.48+k*.05,.29+k*.03,.17],rot);}
+  else {m.box(x,0,z,10,12+rng(i+30)*14,10,[.12,.17,.24],rot);m.box(x,5,z,10.2,.3,10.2,accent,rot);}
+ }
  // Outer grandstands, separated from drivable area; no misleading trackside collision geometry.
  for(let i=0;i<32;i++){
   const a=i/32*Math.PI*2,x=Math.cos(a)*238,z=Math.sin(a)*238,rot=Math.PI/2-a;
+  if(stadium===1&&i%4===2||stadium===3&&i%3===1)continue;
   m.box(x,-.1,z,35,3,13,[.34,.37,.40],rot);
   for(let k=0;k<5;k++){
    const r=238+k*1.25;
-   m.box(Math.cos(a)*r,3+k*.8,Math.sin(a)*r,34,.8,13-k*1.7,k%2?palette[themeId]:[.40,.43,.47],rot);
+   m.box(Math.cos(a)*r,3+k*.8,Math.sin(a)*r,34,.8,13-k*1.7,k%2?accent:[.40,.43,.47],rot);
   }
   m.box(x,8.5,z,35,.4,9,[.48,.52,.56],rot);
-  if((i+themeId)%4===0){m.box(x,9,z,35,.32,16,[.30,.34,.38],rot);for(const off of [-13,13])m.box(x+off*Math.cos(rot),3,z-off*Math.sin(rot),.38,6,.38,[.64,.67,.70],rot);}
+  if((i+themeId)%4===0||stadium===4){m.box(x,9,z,35,.32,16,[.30,.34,.38],rot);for(const off of [-13,13])m.box(x+off*Math.cos(rot),3,z-off*Math.sin(rot),.38,6,.38,[.64,.67,.70],rot);}
   if(i%4===0){
    m.box(Math.cos(a)*229,0,Math.sin(a)*229,.7,18,.7,[.55,.59,.63]);
    m.box(Math.cos(a)*229,17,Math.sin(a)*229,5,1.3,1,[.83,.87,.89],rot);
