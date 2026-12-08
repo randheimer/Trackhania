@@ -4,7 +4,8 @@ import {saveBest} from "./leaderboard";
 import {tracks} from "../web/tracks";
 import type {ServerWebSocket} from "bun";
 import {PoseEncoder,type Pose} from "../../packages/protocol/pose";
-export type Client={id:string;name:string;room:string;last:number;ready?:boolean;pose?:Pose;slot?:number;finish?:number;lastCommand?:number;token?:string;spectator?:boolean;raceRound?:number;leaving?:boolean;guest?:string;run?:Run;verified?:boolean;rejected?:boolean};
+import type {PortalIdentity} from "./portal";
+export type Client={portal?:PortalIdentity;id:string;name:string;room:string;last:number;ready?:boolean;pose?:Pose;slot?:number;finish?:number;lastCommand?:number;token?:string;spectator?:boolean;raceRound?:number;leaving?:boolean;guest?:string;run?:Run;verified?:boolean;rejected?:boolean};
 type Saved={data:Client;expires:number};
 type Room={map:number;host:string;running:boolean;clients:Set<ServerWebSocket<Client>>;saved:Map<string,Saved>;startAt:number;endAt:number;round:number;timer?:ReturnType<typeof setTimeout>;cleanup?:ReturnType<typeof setTimeout>};
 const rooms=new Map<string,Room>();
@@ -44,13 +45,13 @@ export const raceSocket={
   if(m?.type==="ping"&&Number.isFinite(m.t)){send(ws,{type:"pong",t:m.t,serverNow:now});return;}
   if(now-(ws.data.lastCommand??0)<80&&m?.type!=="leave")return;ws.data.lastCommand=now;
   if(m?.type==="join"&&!ws.data.room){
-   const code=typeof m.room==="string"?m.room.toUpperCase():"",name=typeof m.name==="string"?m.name.trim().slice(0,20):"";
+   const code=typeof m.room==="string"?m.room.toUpperCase():"",name=ws.data.portal?.name??(typeof m.name==="string"?m.name.trim().slice(0,20):"");
    if(!/^[A-Z0-9_-]{1,16}$/.test(code)||!name||!Number.isInteger(m.map)||m.map<0||m.map>=tracks.length){send(ws,{type:"error",message:"Ungültige Lobby."});ws.close(1008);return;}
    if(m.protocol!==4||m.version!==physicsVersion){send(ws,{type:"error",message:"Spielversion abweichend. Bitte alle Tabs schließen und neu laden."});ws.close(1008);return;}
-   if(typeof m.guest!=="string"||!/^[a-f0-9-]{36}$/i.test(m.guest)){ws.close(1008);return;}
-   const guest=new Bun.CryptoHasher("sha256").update(m.guest).digest("hex");
+   if(!ws.data.portal&&(typeof m.guest!=="string"||!/^[a-f0-9-]{36}$/i.test(m.guest))){ws.close(1008);return;}
+   const guest=new Bun.CryptoHasher("sha256").update(ws.data.portal?"portal:"+ws.data.portal.id:m.guest).digest("hex");
    let r=rooms.get(code);
-   if(m.token&&!r){send(ws,{type:"error",message:"Sitzung abgelaufen."});ws.close(1008);return;}
+   if(m.existingOnly===true&&!r){send(ws,{type:"error",message:"Der eingeladene Raum ist nicht mehr verfügbar."});ws.close(1008);return;} if(m.token&&!r){send(ws,{type:"error",message:"Sitzung abgelaufen."});ws.close(1008);return;}
    if(!r){if(rooms.size>=128){ws.close(1013);return;}r={map:m.map,host:"",running:false,clients:new Set(),saved:new Map(),startAt:0,endAt:0,round:0};rooms.set(code,r);}
    prune(r);
    const saved=typeof m.token==="string"?r.saved.get(m.token):undefined;
@@ -59,7 +60,7 @@ export const raceSocket={
    const reserved=Array.from(r.saved.values()).filter(s=>!s.data.spectator&&s!==saved);
    if((spectator?Array.from(r.clients).filter(p=>p.data.spectator).length>=8:drivers(r).length+reserved.length>=8)){send(ws,{type:"error",message:"Lobby ist voll."});ws.close(1008);return;}
    const used=new Set([...drivers(r).map(p=>p.data.slot),...reserved.map(s=>s.data.slot)]);
-   ws.data={...ws.data,...(saved?.data??{}),room:code,name:saved?.data.name??name,guest,spectator,ready:false,last:0,lastCommand:now,leaving:false,token:crypto.randomUUID()+crypto.randomUUID(),slot:spectator?undefined:saved?.data.slot??Array.from({length:8},(_,i)=>i).find(i=>!used.has(i))};
+   ws.data={...ws.data,...(saved?.data??{}),room:code,portal:ws.data.portal,name:ws.data.portal?.name??saved?.data.name??name,guest,spectator,ready:false,last:0,lastCommand:now,leaving:false,token:crypto.randomUUID()+crypto.randomUUID(),slot:spectator?undefined:saved?.data.slot??Array.from({length:8},(_,i)=>i).find(i=>!used.has(i))};
    if(saved)r.saved.delete(m.token);
    if(!r.running||spectator){ws.data.finish=undefined;ws.data.pose=undefined;ws.data.run=undefined;ws.data.verified=false;ws.data.rejected=false;}
    clearTimeout(r.cleanup);r.clients.add(ws);clearBaselines(r);elect(r);
