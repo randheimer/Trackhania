@@ -28,7 +28,7 @@ export function bake(nodes:Node[]):TrackLayout{
    const val=(j:"x"|"z")=>.5*((2*b[j])+(-a[j]+c[j])*t+(2*a[j]-5*b[j]+4*c[j]-d[j])*t2+(-a[j]+3*b[j]-3*c[j]+d[j])*t3);
    // Smooth elevation and banking, no negative spline overshoot.
    const s=t2*(3-2*t);
-   dense.push({x:val("x"),z:val("z"),y:b.y+(c.y-b.y)*s,bank:b.bank+(c.bank-b.bank)*s,surface:b.surface});
+   const bank=b.bank+(c.bank-b.bank)*s;dense.push({x:val("x"),z:val("z"),y:Math.max(b.y+(c.y-b.y)*s,8.9*Math.sin(Math.abs(bank)*deg)),bank,surface:b.surface});
   }
  }
  const sums=[0];for(let i=0;i<dense.length;i++)sums.push(sums[i]+dist(dense[i],dense[(i+1)%dense.length]));
@@ -37,9 +37,9 @@ export function bake(nodes:Node[]):TrackLayout{
  for(let k=0;k<128;k++){
   const s=k*len/128;while(i+1<dense.length&&sums[i+1]<s)i++;
   const a=dense[i],b=dense[(i+1)%dense.length],t=(s-sums[i])/Math.max(.0001,sums[i+1]-sums[i]);
-  const x=a.x+(b.x-a.x)*t,y=a.y+(b.y-a.y)*t,z=a.z+(b.z-a.z)*t;
+  const angle=(a.bank+(b.bank-a.bank)*t)*deg,x=a.x+(b.x-a.x)*t,y=Math.max(a.y+(b.y-a.y)*t,8.9*Math.sin(Math.abs(angle))),z=a.z+(b.z-a.z)*t;
   if(Math.abs(x)>165||Math.abs(z)>165||y<0||y>45)throw Error("Strecke außerhalb der Stadiongrenze.");
-  points.push([x,y,z]);banks.push((a.bank+(b.bank-a.bank)*t)*deg);material.push(a.surface);
+  points.push([x,y,z]);banks.push(angle);material.push(a.surface);
  }
  for(let a=0;a<128;a++){
   const b=(a+1)%128,p=points[a],q=points[b],d=Math.hypot(q[0]-p[0],q[2]-p[2]);

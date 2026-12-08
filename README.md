@@ -90,3 +90,5 @@ Full 3D orientation is preserved by quaternion interpolation for cameras, ghosts
 
 ## 3D route editor
 Grid-based ordered modules with editable elevation, banking, surface presets and ramp/steep-curve/wallride/turbo templates, undo/redo, collision-clearance and transition checks, v1 import migration, v2 JSON import/export, save, WebGPU offscreen 3D preview, and a test drive using the exact same sampled spatial route in Rapier. The custom track editor supports banked ramps and separated overpasses, not user-authored full inversion pieces. Campaign World Final provides the authored full loop. No build/test execution or playability verification.
+
+Advanced geometry safeguards: banking raises the road above the terrain; the loop has a compulsory checkpoint near its apex, and unsafe inverted checkpoints respawn at the last upright checkpoint (earlier checkpoints must be repeated). Metadata-only WASM selection builds route frames without allocating 50 Rapier worlds for campaign previews. Collider vertices are welded within each surface group. These are source-level measures; actual drivability and performance are unverified.

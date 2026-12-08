@@ -59,7 +59,7 @@ impl Route{
     let a=-1.05+2.10*t;let radius=128.;
     let angle=if map==47{1.40}else{0.70};
     let bank=angle*smooth((t-0.15)/0.20)*smooth((0.86-t)/0.20);
-    nodes[i]=Node{p:point![radius*(1.-a.cos())-42.,if map==47{13.*smooth((t-0.10)/0.20)*smooth((0.90-t)/0.20)}else{0.},radius*a.sin()],bank:-bank,surface:if i<15{3}else{0},gap:false,rail:i>=2&&i<125};
+    nodes[i]=Node{p:point![radius*(1.-a.cos())-42.,8.9*bank.sin()+if map==47{4.*smooth((t-0.10)/0.20)*smooth((0.90-t)/0.20)}else{0.},radius*a.sin()],bank:-bank,surface:if i<15{3}else{0},gap:false,rail:i>=2&&i<125};
    }
   }
   Self::build(map,nodes,false,false)
@@ -78,7 +78,7 @@ impl Route{
    let q=(p-(a+d*t)).norm_squared();if q<best{best=q;pos=i as f32+t;}
   }(pos,best.sqrt())
  }
- fn gate(&self,checkpoint:usize)->usize{if self.closed{checkpoint*32%N}else if checkpoint==4{N-1}else{GATES[checkpoint]}}
+ pub fn gate(&self,checkpoint:usize)->usize{if self.closed{checkpoint*32%N}else if checkpoint==4{N-1}else if self.map==49&&checkpoint==1{34}else{GATES[checkpoint]}}
  fn crossed(&self,gate:usize,old:Point<Real>,new:Point<Real>)->bool{
   let p=self.nodes[gate].p;let f=self.frames[gate];let a=(old-p).dot(&f.forward);let b=(new-p).dot(&f.forward);
   if a>0.||b<0.||b-a<0.000001{return false}
@@ -87,9 +87,10 @@ impl Route{
  }
 }
 #[derive(Default)]
-struct Triangles{vertices:Vec<Point<Real>>,indices:Vec<[u32;3]>}
+struct Triangles{vertices:Vec<Point<Real>>,indices:Vec<[u32;3]>,lookup:std::collections::BTreeMap<(u32,u32,u32),u32>}
 impl Triangles{
- fn quad(&mut self,a:Point<Real>,b:Point<Real>,c:Point<Real>,d:Point<Real>){let n=self.vertices.len() as u32;self.vertices.extend([a,b,c,d]);self.indices.extend([[n,n+1,n+2],[n,n+2,n+3]]);}
+ fn index(&mut self,p:Point<Real>)->u32{let key=(p.x.to_bits(),p.y.to_bits(),p.z.to_bits());if let Some(&i)=self.lookup.get(&key){return i}let i=self.vertices.len() as u32;self.vertices.push(p);self.lookup.insert(key,i);i}
+ fn quad(&mut self,a:Point<Real>,b:Point<Real>,c:Point<Real>,d:Point<Real>){let a=self.index(a);let b=self.index(b);let c=self.index(c);let d=self.index(d);self.indices.extend([[a,b,c],[a,c,d]]);}
  fn insert(self,colliders:&mut ColliderSet,tag:u128,friction:f32){if !self.indices.is_empty(){colliders.insert(ColliderBuilder::trimesh(self.vertices,self.indices).friction(friction).restitution(0.03).user_data(tag).build());}}
 }
 struct World{
@@ -131,7 +132,8 @@ impl Race{
  fn origin(&self)->Point<Real>{self.body().position()*point![0.,-CENTER,0.]}
  pub fn respawn(&mut self){
   if self.finished{return}
-  let i=self.route.gate(self.checkpoint.min(3));let f=self.route.frames[i];let p=self.route.nodes[i].p+f.up*(CENTER+0.12)-f.forward*1.0;
+  let mut i=self.route.gate(self.checkpoint.min(3));while self.checkpoint>0&&self.route.frames[i].up.y<0.85{self.checkpoint-=1;i=self.route.gate(self.checkpoint);}
+  let f=self.route.frames[i];let p=self.route.nodes[i].p+f.up*(CENTER+0.12)+f.forward*0.8;
   let b=&mut self.world.bodies[self.world.body];b.set_position(Isometry::from_parts(Translation3::from(p.coords),f.rotation()),true);b.set_linvel(vector![0.,0.,0.],true);b.set_angvel(vector![0.,0.,0.],true);b.reset_forces(true);b.reset_torques(true);
   self.progress=i as f32;self.surface=self.route.nodes[i].surface;self.steer=0.;self.boost=0;self.impact=0.;self.suspension=[0.;4];self.airborne=false;self.offroad=false;
  }
@@ -142,7 +144,7 @@ impl Race{
   let up=pos.rotation*vector![0.,1.,0.];let forward=pos.rotation*vector![0.,0.,1.];
   self.steer+=(steer-self.steer)*(DT*14.).min(1.);self.impact=(self.impact-12.*DT).max(0.);
   let steer_angle=self.steer*0.52/(1.+speed*0.014);
-  let mut contacts=0;let mut road_contacts=0;let mut normal_sum=vector![0.,0.,0.];let mut forces=Vec::with_capacity(4);
+  let mut contacts=0;let mut road_contacts=0;let mut normal_sum=vector![0.,0.,0.];let mut forces=[None;4];
   self.surface=4;
   for (i,(x,z,radius)) in WHEELS.iter().copied().enumerate(){
    let attach=pos*point![x,0.14,z];let ray=Ray::new(attach,-up);
@@ -167,7 +169,7 @@ impl Race{
       let brake_force=if vf.abs()>0.4{-vf.signum()*brake*6500.}else{-vf*brake*6500.};
       let mut tire=t*(engine+brake_force-vf*24.)+lateral*(-vl*MASS*3.0);
       let cap=load*mu;if tire.norm_squared()>cap*cap{tire=tire.normalize()*cap;}
-      forces.push((n*load+tire,at));
+      forces[i]=Some((n*load+tire,at));
      }
     }
    }
@@ -177,7 +179,7 @@ impl Race{
   if self.surface==3&&speed>3.{self.boost=90;}else{self.boost=self.boost.saturating_sub(1);}
   {
    let b=&mut self.world.bodies[self.world.body];b.reset_forces(true);b.reset_torques(true);
-   for (force,point) in forces{b.add_force_at_point(force,point,true);}
+   for (force,point) in forces.into_iter().flatten(){b.add_force_at_point(force,point,true);}
    let drag=velocity*(0.8+speed*0.45);b.add_force(-drag,true);
    if contacts>0{
     // Arcade aerodynamic grip acts through the chassis only when tires are in contact.

@@ -13,7 +13,7 @@ import {Controls} from "./controls";
 import {setupLiveries} from "./liveries";
 import {Playback} from "./playback";
 import {Physics} from "./physics";
-type Sim={reset():void;respawn():void;step(g:number,b:number,s:number):void;state(i:number):number;track_x(i:number):number;track_z(i:number):number;track_y(i:number):number;track_axis(i:number,c:number):number;track_gap(i:number):number;track_rail(i:number):number;select_track(i:number):void;track_surface(i:number):number;custom_point(i:number,x:number,z:number):number;custom_point3(i:number,x:number,y:number,z:number,bank:number,surface:number):number;custom_commit():number};
+type Sim={reset():void;respawn():void;step(g:number,b:number,s:number):void;state(i:number):number;track_x(i:number):number;track_z(i:number):number;track_y(i:number):number;track_axis(i:number,c:number):number;track_gate(k:number):number;select_track_metadata(i:number):void;track_gap(i:number):number;track_rail(i:number):number;select_track(i:number):void;track_surface(i:number):number;custom_point(i:number,x:number,z:number):number;custom_point3(i:number,x:number,y:number,z:number,bank:number,surface:number):number;custom_commit():number};
 const el=(s:string)=>document.querySelector<HTMLElement>(s)!;
 const text=(node:HTMLElement,value:string)=>{if(node.textContent!==value)node.textContent=value;};
 const message=el("#message"),speedEl=el("#speed"),timeEl=el("#time"),cpEl=el("#cp"),bestEl=el("#best");
@@ -36,11 +36,12 @@ async function main(){
  const surfaces=()=>Array.from({length:128},(_,i)=>sim.track_surface(i));
  const gaps=()=>Array.from({length:128},(_,i)=>sim.track_gap(i)>0);
  const rails=()=>Array.from({length:128},(_,i)=>sim.track_rail(i)>0);
- const previews=tracks.map((_,i)=>{sim.select_track(i);return {points:points(),gaps:gaps(),surfaces:surfaces(),rails:rails(),frames:frames()};});sim.select_track(0);
+ const gates=()=>Array.from({length:5},(_,i)=>sim.track_gate(i));
+ const previews=tracks.map((_,i)=>{sim.select_track_metadata(i);return {points:points(),gaps:gaps(),surfaces:surfaces(),rails:rails(),frames:frames(),gates:gates()};});sim.select_track(0);
  const renderer=await makeRenderer(document.querySelector<HTMLCanvasElement>("#game")!,points(),surfaces(),gaps(),false,rails(),frames());
- const minimap=new Minimap(document.querySelector<HTMLCanvasElement>("#minimap")!);minimap.setTrack(points(),gaps(),false);
+ const minimap=new Minimap(document.querySelector<HTMLCanvasElement>("#minimap")!);minimap.setTrack(points(),gaps(),false,gates());
  const trackInfo=el("#track-info"),nextButton=el("#next-track");
- const refreshTrack=()=>{el("#race-title").textContent=map===CUSTOM?"EIGENE STRECKE":tracks[map].name.toUpperCase();trackInfo.textContent=map===CUSTOM?"Eigene Strecke · Rundkurs":tracks[map].difficulty;renderer.setTrack(points(),surfaces(),gaps(),map===CUSTOM,rails(),map===CUSTOM?0:map,frames());minimap.setTrack(points(),gaps(),map===CUSTOM);};
+ const refreshTrack=()=>{el("#race-title").textContent=map===CUSTOM?"EIGENE STRECKE":tracks[map].name.toUpperCase();trackInfo.textContent=map===CUSTOM?"Eigene Strecke · Rundkurs":tracks[map].difficulty;renderer.setTrack(points(),surfaces(),gaps(),map===CUSTOM,rails(),map===CUSTOM?0:map,frames());minimap.setTrack(points(),gaps(),map===CUSTOM,gates());};
  trackInfo.textContent=tracks[0].difficulty;
  const ghostToggle=document.querySelector<HTMLInputElement>("#ghost")!;
  const medalEl=el("#medal"),surfaceEl=el("#surface");
@@ -148,6 +149,7 @@ async function main(){
 
   el("#restart").toggleAttribute("disabled",!!raceStart);
   nextButton.hidden=!(finished&&!inLobby&&!raceStart&&!network.connected()&&map!==CUSTOM&&map<tracks.length-1);
+  if(cp<lastCP){lastCP=cp;splits.length=cp;}
   if(cp>lastCP){for(let i=lastCP;i<Math.min(cp,4);i++)splits[i]=ticks;lastCP=cp;const ref=raceGhost?.splits?.[cp-1];const split=el("#split");if(typeof ref==="number"){const d=(ticks-ref)/120;split.textContent=(d>0?"+":d<0?"−":"±")+Math.abs(d).toFixed(3);split.dataset.delta=d>0?"slow":"fast";}else{split.textContent=cp===4?"ZIEL":fmt(ticks);split.dataset.delta="";}splitUntil=now+2800;}
   if(!finished&&now>splitUntil)el("#split").textContent="";
   const drive=drivetrain(curr[3],gas);el("#gear").textContent=String(drive.gear);const rpm=document.querySelector<HTMLProgressElement>("#rpm")!;rpm.value=drive.rpm;el("#tach-fill").setAttribute("stroke-dasharray",Math.min(100,drive.rpm/11800*100)+" 100");

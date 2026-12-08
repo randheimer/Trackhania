@@ -4,7 +4,7 @@ import {loadRecord} from "./replay";
 import type {Vec} from "./math";
 type Page="home"|"solo"|"online"|"records";
 type Hooks={choose:(i:number)=>void;resume:()=>void;editor:()=>void;settings:()=>void;join:(room:string,name:string,map:number,spectator:boolean)=>void;leave:()=>void;ready:()=>void;start:()=>void;setMap:(i:number)=>void;returnLobby:()=>void;watch:(i:number)=>void;preview:(i:number)=>Promise<ImageData>};
-type Preview={points:Vec[];gaps:boolean[]};
+type Preview={points:Vec[];gaps:boolean[];gates?:number[]};
 const q=<T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!;
 const svgNS="http://www.w3.org/2000/svg";
 function preview(p:Preview){
@@ -16,7 +16,7 @@ function preview(p:Preview){
  const d=p.points.map((v,i)=>(i?"L":"M")+pos(v).join(",")).join(" ");
  line(d,"#101a23","12");line(d,"#e1e6e9","5");
  for(let i=0;i<p.gaps.length-1;i++)if(p.gaps[i])line("M"+pos(p.points[i]).join(",")+" L"+pos(p.points[i+1]).join(","),"#e4ad43","5","3 4");
- for(const [i,c] of [[0,"#58ca97"],[48,"#76bded"],[64,"#76bded"],[112,"#76bded"],[127,"#ed6358"]] as const){const el=document.createElementNS(svgNS,"circle");const [x,y]=pos(p.points[i]);el.setAttribute("cx",String(x));el.setAttribute("cy",String(y));el.setAttribute("r","4");el.setAttribute("fill",c);svg.append(el);}
+ for(const [j,i] of (p.gates??[0,48,64,112,127]).entries()){const c=j===0?"#58ca97":j===4?"#ed6358":"#76bded";const el=document.createElementNS(svgNS,"circle");const [x,y]=pos(p.points[i]);el.setAttribute("cx",String(x));el.setAttribute("cy",String(y));el.setAttribute("r","4");el.setAttribute("fill",c);svg.append(el);}
  return svg;
 }
 function time(t:number){const ms=Math.floor(t*1000/120);return Math.floor(ms/60000).toString().padStart(2,"0")+":"+Math.floor(ms/1000%60).toString().padStart(2,"0")+"."+String(ms%1000).padStart(3,"0");}

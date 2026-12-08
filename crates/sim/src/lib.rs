@@ -74,25 +74,29 @@ fn rail(map:u32,i:usize)->bool{
 
 thread_local!{
  static SIM:RefCell<Race>=RefCell::new(Race::new(Route::campaign(0)));
+ static META:RefCell<Option<Route>>=RefCell::new(None);
  static CUSTOM_POINTS:RefCell<[Node;N]>=RefCell::new([Node::default();N]);
 }
 #[no_mangle]pub extern "C" fn reset(){SIM.with(|s|{let route=s.borrow().route.clone();*s.borrow_mut()=Race::new(route);});}
 #[no_mangle]pub extern "C" fn respawn(){SIM.with(|s|s.borrow_mut().respawn());}
 #[no_mangle]pub extern "C" fn step(g:f32,b:f32,t:f32){if g.is_finite()&&b.is_finite()&&t.is_finite(){SIM.with(|s|s.borrow_mut().step(g.clamp(0.,1.),b.clamp(0.,1.),t.clamp(-1.,1.)));}}
 #[no_mangle]pub extern "C" fn state(i:u32)->f32{SIM.with(|s|s.borrow().state(i))}
-#[no_mangle]pub extern "C" fn track_x(i:u32)->f32{SIM.with(|s|s.borrow().route.nodes[i as usize%N].p.x)}
-#[no_mangle]pub extern "C" fn track_y(i:u32)->f32{SIM.with(|s|s.borrow().route.nodes[i as usize%N].p.y)}
-#[no_mangle]pub extern "C" fn track_z(i:u32)->f32{SIM.with(|s|s.borrow().route.nodes[i as usize%N].p.z)}
-#[no_mangle]pub extern "C" fn track_axis(i:u32,c:u32)->f32{SIM.with(|s|{let s=s.borrow();let f=s.route.frames[i as usize%N];match c{0=>f.right.x,1=>f.right.y,2=>f.right.z,3=>f.up.x,4=>f.up.y,5=>f.up.z,_=>0.}})}
-#[no_mangle]pub extern "C" fn track_rail(i:u32)->u32{SIM.with(|s|s.borrow().route.nodes[i as usize%N].rail as u32)}
-#[no_mangle]pub extern "C" fn track_gap(i:u32)->u32{SIM.with(|s|s.borrow().route.nodes[i as usize%N].gap as u32)}
-#[no_mangle]pub extern "C" fn track_surface(i:u32)->u32{SIM.with(|s|s.borrow().route.nodes[i as usize%N].surface)}
-#[no_mangle]pub extern "C" fn select_track(map:u32){SIM.with(|s|*s.borrow_mut()=Race::new(Route::campaign(map.min(COUNT-1))));}
+fn with_route<T>(f:impl FnOnce(&Route)->T)->T{META.with(|m|{let meta=m.borrow();if let Some(route)=meta.as_ref(){f(route)}else{SIM.with(|s|f(&s.borrow().route))}})}
+#[no_mangle]pub extern "C" fn track_x(i:u32)->f32{with_route(|r|r.nodes[i as usize%N].p.x)}
+#[no_mangle]pub extern "C" fn track_y(i:u32)->f32{with_route(|r|r.nodes[i as usize%N].p.y)}
+#[no_mangle]pub extern "C" fn track_z(i:u32)->f32{with_route(|r|r.nodes[i as usize%N].p.z)}
+#[no_mangle]pub extern "C" fn track_axis(i:u32,c:u32)->f32{with_route(|r|{let f=r.frames[i as usize%N];match c{0=>f.right.x,1=>f.right.y,2=>f.right.z,3=>f.up.x,4=>f.up.y,5=>f.up.z,_=>0.}})}
+#[no_mangle]pub extern "C" fn track_gate(k:u32)->u32{with_route(|r|r.gate(k.min(4) as usize) as u32)}
+#[no_mangle]pub extern "C" fn track_rail(i:u32)->u32{with_route(|r|r.nodes[i as usize%N].rail as u32)}
+#[no_mangle]pub extern "C" fn track_gap(i:u32)->u32{with_route(|r|r.nodes[i as usize%N].gap as u32)}
+#[no_mangle]pub extern "C" fn track_surface(i:u32)->u32{with_route(|r|r.nodes[i as usize%N].surface)}
+#[no_mangle]pub extern "C" fn select_track_metadata(map:u32){META.with(|m|*m.borrow_mut()=Some(Route::campaign(map.min(COUNT-1))));}
+#[no_mangle]pub extern "C" fn select_track(map:u32){META.with(|m|*m.borrow_mut()=None);SIM.with(|s|*s.borrow_mut()=Race::new(Route::campaign(map.min(COUNT-1))));}
 #[no_mangle]pub extern "C" fn custom_point(i:u32,x:f32,z:f32)->u32{custom_point3(i,x,0.,z,0.,0)}
 #[no_mangle]pub extern "C" fn custom_point3(i:u32,x:f32,y:f32,z:f32,bank:f32,surface:u32)->u32{
  if i as usize>=N||![x,y,z,bank].iter().all(|n|n.is_finite())||x.abs()>165.||z.abs()>165.||!(0.0..=45.0).contains(&y)||bank.abs()>1.48||surface>3{return 0}
  CUSTOM_POINTS.with(|p|p.borrow_mut()[i as usize]=Node::custom(x,y,z,bank,surface));1
 }
 #[no_mangle]pub extern "C" fn custom_commit()->u32{
- let nodes=CUSTOM_POINTS.with(|p|*p.borrow());if let Some(route)=Route::custom(nodes){SIM.with(|s|*s.borrow_mut()=Race::new(route));1}else{0}
+ let nodes=CUSTOM_POINTS.with(|p|*p.borrow());if let Some(route)=Route::custom(nodes){META.with(|m|*m.borrow_mut()=None);SIM.with(|s|*s.borrow_mut()=Race::new(route));1}else{0}
 }

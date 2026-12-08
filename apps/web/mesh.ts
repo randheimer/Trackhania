@@ -33,7 +33,7 @@ function gateText(m:Mesh,p:Vec,angle:number,label:string,h:number){
 }
 export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],closed=false,rails:boolean[]=[],theme=0,frames:RoadFrame[]=roadFrames(points,[],closed)):Mesh{
  const m=new Mesh();const palette:Color[]=[[.20,.43,.20],[.36,.40,.22],[.30,.42,.48],[.38,.29,.21],[.24,.32,.28]];const themeId=theme%palette.length;m.quad([-310,-.15,-310],[310,-.15,-310],[310,-.15,310],[-310,-.15,310],palette[themeId]);
- const n=points.length;
+ const n=points.length,gateList=theme===49?[0,34,64,112]:[0,48,64,112];
  const edge=(i:number,offset:number,y:number):Vec=>{
   const p=points[i],f=frames[i];return p.map((v,k)=>v+f.right[k]*offset+f.up[k]*y) as Vec;
  };
@@ -74,12 +74,12 @@ export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],close
    m.quad(edge(i,s*8,-.012),edge(i,s*10,-.012),edge(j,s*10,-.012),edge(j,s*8,-.012),[.40,.43,.42]);
    m.quad(edge(i,s*10,-.025),edge(i,s*13,-.025),edge(j,s*13,-.025),edge(j,s*10,-.025),[.31,.40,.25]);
   }
-  if((closed?i%32===0:[0,48,64,112].includes(i))&&!gaps[i]){
+  if((closed?i%32===0:gateList.includes(i))&&!gaps[i]){
    const a=edge(i,-8.5,0),b=edge(i,8.5,0),p=points[i],angle=Math.atan2(b[0]-a[0],b[2]-a[2]);
    const col:Color=i===0?[.1,.8,.42]:[.05,.5,1];
    for(const side of [-1,1])m.quad(edge(i,side*8.5-.14,0),edge(i,side*8.5+.14,0),edge(i,side*8.5+.14,7),edge(i,side*8.5-.14,7),col);
    m.quad(edge(i,-8.65,6.70),edge(i,8.65,6.70),edge(i,8.65,7),edge(i,-8.65,7),col);
-   if(frames[i].up[1]>.96)gateText(m,p,angle,i===0?"START":"CHECKPOINT "+(closed?i/32:[48,64,112].indexOf(i)+1),5.65);
+   if(frames[i].up[1]>.96)gateText(m,p,angle,i===0?"START":"CHECKPOINT "+(closed?i/32:gateList.indexOf(i)),5.65);
    for(let k=0;k<16;k++){
     const u=-8+k,cc:Color=k%2?[.92,.94,.96]:[.05,.07,.08];
     m.quad(edge(i,u,.04),edge(i,u+1,.04),edge(j,u+1,.04),edge(j,u,.04),cc);
