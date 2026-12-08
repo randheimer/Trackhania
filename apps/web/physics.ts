@@ -1,4 +1,4 @@
-import type {Vec} from "./math";
+import type {TrackLayout} from "./editor";
 const STRIDE=25;
 type Reply={kind:string;epoch:number;data?:Float32Array;message?:string};
 export class Physics{
@@ -26,7 +26,7 @@ export class Physics{
   this.epoch++;this.queue=[];this.busy=true;if(initial)this.current.set(initial);
   this.worker.postMessage({kind,epoch:this.epoch,...fields});
  }
- select(map:number,initial:number[],points?:Vec[]){this.command("select",{map,points},initial);}
+ select(map:number,initial:number[],layout?:TrackLayout){this.command("select",{map,layout},initial);}
  reset(initial:number[]){this.command("reset",{},initial);}
  respawn(){this.command("respawn");}
  advance(count:number,gas:number,brake:number,steer:number){
