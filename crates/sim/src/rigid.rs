@@ -123,6 +123,19 @@ impl World{
  }
  fn step(&mut self){self.pipeline.step(&vector![0.,-9.81,0.],&self.params,&mut self.islands,&mut self.broad,&mut self.narrow,&mut self.bodies,&mut self.colliders,&mut self.impulse,&mut self.multibody,&mut self.ccd,Some(&mut self.query),&(),&());}
 }
+// On dry/boost, reserve tire grip for steering, but keep a share for throttle and braking.
+// Loose, icy and grass surfaces still saturate both axes together.
+fn grip_forces(long:f32,side:f32,cap:f32,steering_priority:bool)->(f32,f32){
+ if steering_priority{
+  let side=side.clamp(-cap*0.94,cap*0.94);
+  let remaining=(cap*cap-side*side).max(0.).sqrt();
+  (long.clamp(-remaining,remaining),side)
+ }else{
+  let total=long.hypot(side);
+  let fraction=if total>cap{cap/total}else{1.};
+  (long*fraction,side*fraction)
+ }
+}
 pub struct Race{
  pub route:Route,world:World,ticks:u32,checkpoint:usize,started:bool,finished:bool,progress:f32,surface:u32,offroad:bool,airborne:bool,steer:f32,boost:u32,impact:f32,suspension:[f32;4]
 }
@@ -143,7 +156,7 @@ impl Race{
   let old=self.origin();let pos=*self.body().position();let velocity=*self.body().linvel();let speed=velocity.norm();
   let up=pos.rotation*vector![0.,1.,0.];let forward=pos.rotation*vector![0.,0.,1.];
   self.steer+=(steer-self.steer)*(DT*14.).min(1.);self.impact=(self.impact-12.*DT).max(0.);
-  let steer_angle=self.steer*0.52/(1.+speed*0.014);
+  let steer_angle=self.steer*0.52/(1.+speed*0.017+speed*speed*0.00030);
   let mut contacts=0;let mut road_contacts=0;let mut normal_sum=vector![0.,0.,0.];let mut forces=[None;4];
   self.surface=4;
   for (i,(x,z,radius)) in WHEELS.iter().copied().enumerate(){
@@ -164,11 +177,13 @@ impl Race{
       let wheel_forward=if z>0.{UnitQuaternion::from_axis_angle(&Unit::new_normalize(up),steer_angle)*forward}else{forward};
       let tangent=wheel_forward-n*wheel_forward.dot(&n);let t=tangent.try_normalize(0.0001).unwrap_or(forward);let lateral=n.cross(&t).normalize();
       let vf=v.dot(&t);let vl=v.dot(&lateral);
-      let mu=[1.65,1.05,0.32,1.85,0.70][s as usize];
+      let mu=[1.92,1.12,0.32,2.03,0.70][s as usize];
       let engine=gas*if z<0.{if self.boost>0||s==3{10000.}else{6500.}}else{0.};
       let brake_force=if vf.abs()>0.4{-vf.signum()*brake*6500.}else{-vf*brake*6500.};
-      let mut tire=t*(engine+brake_force-vf*24.)+lateral*(-vl*MASS*3.0);
-      let cap=load*mu;if tire.norm_squared()>cap*cap{tire=tire.normalize()*cap;}
+      let long=engine+brake_force-vf*24.;
+      let lateral_force=-vl*MASS*[4.5,3.3,3.0,4.2,3.0][s as usize];
+      let (long,side)=grip_forces(long,lateral_force,load*mu,s==0||s==3);
+      let tire=t*long+lateral*side;
       forces[i]=Some((n*load+tire,at));
      }
     }
@@ -199,5 +214,39 @@ impl Race{
  pub fn state(&self,i:u32)->f32{
   let b=self.body();let p=self.origin();let f=b.rotation()*vector![0.,0.,1.];let q=b.rotation().quaternion();
   match i{0=>p.x,1=>p.z,2=>f.x.atan2(f.z),3=>b.linvel().norm()*3.6,4=>self.ticks as f32,5=>self.checkpoint as f32,6=>self.finished as u8 as f32,7=>self.offroad as u8 as f32,8=>self.surface as f32,9=>self.boost as f32,10=>p.y,11=>f.y.clamp(-1.,1.).asin(),12=>self.airborne as u8 as f32,13=>self.progress,14=>self.steer,15=>self.impact,16=>b.linvel().dot(&f),17..=20=>self.suspension[(i-17) as usize],21=>q.i,22=>q.j,23=>q.k,24=>q.w,_=>0.}
+ }
+}
+
+
+#[cfg(test)]
+mod handling_tests {
+ use super::*;
+
+ #[test]
+ fn road_prioritizes_steering_without_exceeding_the_friction_circle(){
+  let (drive,side)=grip_forces(9_000.,5_000.,4_000.,true);
+  let (slippery_drive,slippery_side)=grip_forces(9_000.,5_000.,4_000.,false);
+  assert!(drive>0. && side>slippery_side && drive<slippery_drive);
+  assert!(drive.hypot(side)<=4_000.01);
+  assert_eq!(grip_forces(100.,300.,4_000.,true),(100.,300.));
+  assert_eq!(grip_forces(10.,10.,0.,false),(0.,0.));
+ }
+
+ fn controlled_slip(surface:u32)->f32{
+  let nodes=std::array::from_fn(|i|Node{p:point![0.,0.,-180.+i as f32*3.],bank:0.,surface,gap:false,rail:false});
+  let mut race=Race::new(Route::build(CUSTOM,nodes,false,false));
+  for _ in 0..60{race.step(0.,0.,0.);}
+  let b=&mut race.world.bodies[race.world.body];
+  b.set_linvel(vector![5.,0.,20.],true);
+  let before=race.origin().x;
+  for _ in 0..48{race.step(0.7,0.,0.);}
+  race.origin().x-before
+ }
+
+ #[test]
+ fn tarmac_catches_a_slide_faster_than_ice(){
+  let dry=controlled_slip(0).abs();
+  let ice=controlled_slip(2).abs();
+  assert!(dry>0. && dry<ice*0.65,"dry={dry}, ice={ice}");
  }
 }
