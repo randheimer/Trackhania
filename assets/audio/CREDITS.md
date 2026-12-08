@@ -1,5 +1,5 @@
-# Audio
-Source: [racing car engine sound loops](https://opengameart.org/content/racing-car-engine-sound-loops) by domasx2, CC0 1.0. Based on a public-domain car engine recording; pitch-adjusted loops, not a confirmed Formula 1 engine. File mapping: loop_0.wav -> engine-low.wav; loop_2_0.wav -> engine-mid.wav; loop_5_0.wav -> engine-high.wav. See https://creativecommons.org/publicdomain/zero/1.0/.
-The build downloads the WAVs once into this directory if absent and copies them into dist/audio. If download fails, place the three licensed WAVs here manually. Runtime is local-only. Wind/tire noise remains procedural.
-
-The game now uses an original synthesized pulse motor only when recordings are unavailable (or still loading); it is explicitly identified in the menu. Both original and LPC mirror URLs are attempted at build time.
+# Engine audio
+The bundled WAV loops are from [V8 Engine Explorer, src/42_samples.js](https://github.com/ssabeeth/v8-engine-explorer/blob/main/src/42_samples.js), processed by ssabeeth (trimmed, pitch-flattened, looped and level-matched). Original recordings by **Edvvc** on Wikimedia Commons, as credited by the upstream project:
+- engine-low.wav: [Ferrari 458 Italia](https://commons.wikimedia.org/wiki/File:Ferrari_458_Italia.ogg), 2977 RPM.
+- engine-mid.wav and engine-high.wav: [Ferrari F430 (2010), F430 GT race car](https://commons.wikimedia.org/wiki/File:Ferrari_F430_(2010).ogg), 6040 and 7252 RPM.
+The extracted WAVs remain licensed under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). They are unchanged from the upstream processed sound bank; attribution and share-alike apply to these audio files, not unrelated game source. Upstream documentation identifies the F430 GT recording as a trackside acceleration recording at Goodwood. Not Formula 1 audio. Original load-dependent mixing, shift transients, wind, skid and emergency synthetic fallback. Offline local assets; no runtime/build download.

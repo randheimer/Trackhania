@@ -13,17 +13,17 @@ set PORT=3001
 bun run dev
 ```
 
-Open http://localhost:3001 in a desktop browser with WebGPU support. Default port 3000 if PORT is unset. No account needed. The first build attempts to download the licensed recorded engine samples; subsequent builds reuse locally cached files. An offline synthesized fallback is explicitly labeled when recordings are missing. See [audio credits](assets/audio/CREDITS.md).
+Open http://localhost:3001 in a desktop browser with WebGPU support. Default port 3000 if PORT is unset. No account needed. Three licensed Ferrari recording-derived engine loops are bundled and copied locally; no audio download is required. An offline synthesized fallback is explicitly labeled when recordings are missing. See [audio credits](assets/audio/CREDITS.md).
 
 ## Current features
 
 - Full-screen tile menu, solo campaign and difficulty filters, 50 original point-to-point tracks, records, ghost runs, checkpoint splits, settings and race HUD.
 - Fixed 120 Hz Rust/WASM arcade simulation, surface grip, turbo, elevation profiles and basic ballistic jumps.
-- Directional swept checkpoint crossing, campaign guardrails with swept-disk contact approximation, wheel spin and front-wheel steering animation. No full chassis contact or suspension animation yet.
+- Directional swept checkpoint crossing, campaign guardrails with swept-disk contact approximation, wheel spin and front-wheel steering animation. Wheel suspension is animated from the road contact profile; full Rapier chassis contact remains open.
 - Original procedural formula car, stadium geometry, native WebGPU lighting, contact shadows, track minimaps.
 - Flat waypoint-based custom closed-circuit editor with undo, import/export and test drive.
-- Local bests, cosmetic replay data and preferences in versioned IndexedDB (legacy localStorage migration and fallback). Physics version 4 isolates incompatible previous records.
-- Casual private Bun WebSocket rooms for up to eight drivers, cosmetic interpolated peer vehicles on a shared track. No ranked server-authoritative gameplay, countdown or matchmaking yet.
+- Local bests, cosmetic replay data and preferences in versioned IndexedDB (legacy localStorage migration and fallback). Physics version 5 isolates incompatible previous records.
+- Casual private Bun WebSocket rooms for up to eight drivers, cosmetic interpolated peer vehicles on a shared track. Server-replayed inputs, synchronized rounds and persistent server-validated records; no authenticated accounts or public matchmaking yet.
 
 ## Multiplayer
 
@@ -31,7 +31,7 @@ All drivers need the same server. By default it listens only on 127.0.0.1. On a 
 
 ## Development status
 
-Code-only iteration requested by owner. CI is manual-only. No builds, tests, GPU profiling or gameplay verification performed for the latest changes. The initial local build was reported successful earlier, but that does not verify subsequent versions. Full Rapier3D vehicle contact, wallrides, loops, banked roads, professional Blender car assets, wheel suspension, dedicated race recordings, modular 3D editor, validated multiplayer, performance verification remains open. No deployment.
+Code-only iteration requested by owner. CI is manual-only. No builds, tests, GPU profiling or gameplay verification performed for the latest changes. The initial local build was reported successful earlier, but that does not verify subsequent versions. Full Rapier3D vehicle contact, wallrides, loops, banked roads, professional Blender car assets, wheel suspension, dedicated authentic racing-engine recordings, modular 3D editor, validated multiplayer, performance verification remains open. No deployment.
 
 ## Optional developer commands
 
@@ -71,3 +71,11 @@ Online drivers send versioned 8-byte control batches (quantized gas/brake/steer,
 An invalid input sequence is shown explicitly and cannot create a record. If a reconnect reveals a mismatch between dispatched and accepted inputs, the client stops that attempt instead of silently resuming a divergent simulation. No authenticated account system or competitive anti-bot guarantee.
 
 Each persisted best also stores its bounded versioned binary input replay for later server-side audit; proofs and hashed guest IDs are not exposed by the leaderboard API.
+
+## Stadium and render upgrade
+Five stadium layouts with distinct city, wooded, glacier, canyon and industrial silhouettes, colored seating, grandstand variation and track markings. Scenery is outside playable geometry. Balanced/high rendering adds a local directional 2048² shadow pass and 3x3 comparison filtering, low retains contact shadows, material response remains approximate (not a full PBR texture pipeline). Network protocol 3 uses 7-byte signed pose deltas when in range, full 12-byte keyframes at least once per second while transmitting, per-recipient baselines and bounded backpressure. No builds, tests, GPU acceptance or measured bandwidth.
+
+Bundled CC BY-SA 3.0 Ferrari 458 and F430 GT recording-derived engine loops at measured RPM anchors (2977, 6040, 7252), load-dependent gain/filtering and synthetic shift transients. Not F1 recordings. No network dependency for engine audio. See asset credits. Independent on/off-throttle recordings and listening acceptance remain desirable.
+
+## Contact and suspension
+Continuous swept capsule contact (including segment endpoints), iterative earliest impact and remaining-motion clipping against visible rail centerlines. Four contact-sampled, damped wheel suspension offsets from road geometry and airborne state drive wheel articulation in the GPU shader. Arcade chassis remains planar with vertical ballistic motion; the springs do not yet apply rigid-body forces and the suspension arms are static. Full Rapier contact and inversion remain open. Local PB namespace is now physics-5. No tests/builds.

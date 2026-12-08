@@ -27,7 +27,7 @@ async function main(){
  const {instance}=await WebAssembly.instantiate(wasmBytes);
  const sim=instance.exports as unknown as Sim;
  const physics=new Physics();await physics.init();
- const initial=()=>Array.from({length:17},(_,i)=>sim.state(i));
+ const initial=()=>Array.from({length:21},(_,i)=>sim.state(i));
  let map=0;let recordKey:number|string=0;const select=document.querySelector<HTMLSelectElement>("#track")!;
  let group:HTMLOptGroupElement|undefined;
  tracks.forEach((t,i)=>{if(!group||group.label!==t.group){group=document.createElement("optgroup");group.label=t.group;select.append(group);}group.append(new Option(String(i+1).padStart(2,"0")+" / "+t.name,i.toString()));});
@@ -139,7 +139,7 @@ async function main(){
   const alpha=!active?1:Math.min(1,acc*120);
   if(spectating&&!menu.isOpen()){const p=network.otherPoses(now);if(p.length){const [x,z,yaw,y,pitch]=p[0];renderer.draw(x,z,yaw,0,Math.min(dt,.1),close,undefined,y,pitch,p.slice(1),0,0,true);minimap.draw(x,z);}else renderer.draw(curr[0],curr[1],curr[2],0,Math.min(dt,.1),false,undefined,curr[4],curr[5],[],0,0,true);message.textContent="Zuschauer · ESC Menü";audio.update(0,0,0,false,false,false);requestAnimationFrame(frame);return;}
   const yawDelta=Math.atan2(Math.sin(curr[2]-prev[2]),Math.cos(curr[2]-prev[2]));
-  renderer.draw(prev[0]+(curr[0]-prev[0])*alpha,prev[1]+(curr[1]-prev[1])*alpha,prev[2]+yawDelta*alpha,curr[3],Math.min(dt,.1),close,ghostToggle.checked?poseAt(raceGhost,Math.max(0,physics.state(4)-1+alpha)):undefined,prev[4]+(curr[4]-prev[4])*alpha,prev[5]+(curr[5]-prev[5])*alpha,network.otherPoses(now),physics.state(14),!paused&&!menu.isOpen()&&!editor.open&&!settings.open&&!physics.state(6)?physics.state(16)*Math.min(dt,.1):0);
+  renderer.draw(prev[0]+(curr[0]-prev[0])*alpha,prev[1]+(curr[1]-prev[1])*alpha,prev[2]+yawDelta*alpha,curr[3],Math.min(dt,.1),close,ghostToggle.checked?poseAt(raceGhost,Math.max(0,physics.state(4)-1+alpha)):undefined,prev[4]+(curr[4]-prev[4])*alpha,prev[5]+(curr[5]-prev[5])*alpha,network.otherPoses(now),physics.state(14),!paused&&!menu.isOpen()&&!editor.open&&!settings.open&&!physics.state(6)?physics.state(16)*Math.min(dt,.1):0,false,[physics.state(17),physics.state(18),physics.state(19),physics.state(20)]);
 
   minimap.draw(curr[0],curr[1]);
   const ticks=physics.state(4),cp=physics.state(5),finished=physics.state(6)>0;

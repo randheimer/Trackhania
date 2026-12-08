@@ -7,6 +7,7 @@ const WIDTH:f32=8.;
 const GATES:[usize;4]=[0,48,64,112];
 const RAIL_OFFSET:f32=8.65;
 const CAR_RADIUS:f32=1.28;
+const WHEEL_XZ:[(f32,f32);4]=[(-.99,1.28),(-.99,-1.34),(.99,1.28),(.99,-1.34)];
 #[derive(Clone,Copy,Default)]
 struct V{x:f32,z:f32}
 impl V {
@@ -74,6 +75,26 @@ fn road_edge(points:&[V;N],i:usize,side:f32)->V{
  let d=points[(i+1).min(N-1)].sub(points[i.saturating_sub(1)]).unit();
  points[i].add(V::new(d.z,-d.x).mul(RAIL_OFFSET*side))
 }
+fn capsule_hit(origin:V,move_by:V,a:V,b:V,r:f32)->Option<(f32,V)>{
+ let d=b.sub(a);let len=d.len();if len<0.00001{return None}
+ let axis=d.mul(1./len);let normal=V::new(axis.z,-axis.x);
+ let local=origin.sub(a);let mut best=1.00001;let mut norm=V::default();
+ let along=local.dot(axis).clamp(0.,len);let offset=local.sub(axis.mul(along));
+ if offset.len()<r-0.001 && offset.len()>0.0001 && move_by.dot(offset)<0.{return Some((0.,offset.unit()));}
+ let v=move_by.dot(normal);let p=local.dot(normal);
+ if v.abs()>0.00001{for side in [-1.,1.]{
+  let t=(side*r-p)/v;let s=local.add(move_by.mul(t)).dot(axis);
+  if t>=0.&&t<=1.&&s>=0.&&s<=len&&v*side<0.&&t<best{best=t;norm=normal.mul(side);}
+ }}
+ let aa=move_by.dot(move_by);
+ if aa>0.000001{for c in [a,b]{
+  let q=origin.sub(c);let bb=q.dot(move_by);let cc=q.dot(q)-r*r;let disc=bb*bb-aa*cc;
+  if disc>=0.{let t=(-bb-disc.sqrt())/aa;if t>=0.&&t<=1.&&t<best{
+   let n=q.add(move_by.mul(t)).unit();if move_by.dot(n)<0.{best=t;norm=n;}
+  }}
+ }}
+ if best<=1.{Some((best,norm))}else{None}
+}
 fn cross_gate(points:&[V;N],i:usize,old:V,new:V,closed:bool)->Option<f32>{
  let before=if closed{(i+N-1)%N}else{i.saturating_sub(1)};
  let after=if closed{(i+1)%N}else{(i+1).min(N-1)};
@@ -97,45 +118,64 @@ fn nearest(p:V,points:&[V;N],closed:bool)->(f32,f32){
 }
 struct Sim{
  map:u32,points:[V;N],p:V,v:V,yaw:f32,y:f32,vy:f32,pitch:f32,airborne:bool,
- ticks:u32,checkpoint:usize,progress:f32,started:bool,finished:bool,offroad:bool,steer:f32,surface:u32,boost_ticks:u32,impact:f32,
+ ticks:u32,checkpoint:usize,progress:f32,started:bool,finished:bool,offroad:bool,steer:f32,surface:u32,boost_ticks:u32,impact:f32, suspension:[f32;4], suspension_v:[f32;4],
 }
 impl Sim{
  fn new()->Self{Self::for_map(0)}
  fn for_map(map:u32)->Self{let map=map.min(COUNT-1);Self::with_points(map,course(map))}
  fn with_points(map:u32,points:[V;N])->Self{
   let d=points[1].sub(points[0]);
-  Self{map,points,p:points[0],v:V::default(),yaw:d.x.atan2(d.z),y:height(map,0.),vy:0.,pitch:0.,airborne:false,ticks:0,checkpoint:0,progress:0.,started:false,finished:false,offroad:false,steer:0.,surface:0,boost_ticks:0,impact:0.}
+  Self{map,points,p:points[0],v:V::default(),yaw:d.x.atan2(d.z),y:height(map,0.),vy:0.,pitch:0.,airborne:false,ticks:0,checkpoint:0,progress:0.,started:false,finished:false,offroad:false,steer:0.,surface:0,boost_ticks:0,impact:0.,suspension:[0.;4],suspension_v:[0.;4]}
  }
  fn closed(&self)->bool{self.map==CUSTOM}
  fn respawn(&mut self){
   let i=if self.closed(){self.checkpoint.min(3)*32}else{GATES[self.checkpoint.min(3)]};self.p=self.points[i];self.v=V::default();
   let d=self.points[(i+1)%N].sub(self.p);
   self.yaw=d.x.atan2(d.z);self.progress=i as f32;self.steer=0.;self.offroad=false;self.surface=surface(self.map,i);self.boost_ticks=0;
-  self.y=height(self.map,i as f32);self.vy=0.;self.pitch=0.;self.airborne=false;self.impact=0.;
+  self.y=height(self.map,i as f32);self.vy=0.;self.pitch=0.;self.airborne=false;self.impact=0.;self.suspension=[0.;4];self.suspension_v=[0.;4];
  }
  // Collision against the same finite straight rail segments used by the renderer.
  // Swept disk approximation, not a full rigid-body chassis or general CCD.
  fn rails(&mut self,old:V){
   if self.closed(){return}
-  for i in 0..N-1{
-   if !rail(self.map,i){continue}
-   for side in [-1.,1.]{
-    let a=road_edge(&self.points,i,side);let b=road_edge(&self.points,i+1,side);
-    let tangent=b.sub(a).unit();let length=b.sub(a).len();
-    let outward=V::new(tangent.z,-tangent.x).mul(side);
-    let before=old.sub(a).dot(outward)+CAR_RADIUS;
-    let after=self.p.sub(a).dot(outward)+CAR_RADIUS;
-    if after<=0.||before>0.35||after<before{continue}
-    let frac=if after-before>0.00001{(-before/(after-before)).clamp(0.,1.)}else{0.};
-    let contact=old.add(self.p.sub(old).mul(frac));
-    let along=contact.sub(a).dot(tangent);
-    if along< -0.15||along>length+0.15{continue}
-    let road=height(self.map,i as f32+(along/length.max(0.01)).clamp(0.,1.));
-    if self.y>road+0.95||self.y+0.75<road{continue}
-    self.p=self.p.sub(outward.mul(after+0.025));
-    let vn=self.v.dot(outward);
-    if vn>0.{self.v=self.v.sub(outward.mul(vn*1.08)).mul(0.91);self.impact=self.impact.max(vn);}
+  let mut origin=old;let mut movement=self.p.sub(old);
+  for _ in 0..4{
+   let mut best=1.00001;let mut normal=V::default();
+   for i in 0..N-1{
+    if !rail(self.map,i){continue}
+    // Broad-phase bound, including all possible movement during this tick.
+    if self.points[i].sub(origin).len()>movement.len()+30.{continue}
+    for side in [-1.,1.]{
+     let a=road_edge(&self.points,i,side);let b=road_edge(&self.points,i+1,side);
+     if let Some((t,n))=capsule_hit(origin,movement,a,b,CAR_RADIUS){
+      if t>=best{continue}
+      let hit=origin.add(movement.mul(t));let d=b.sub(a);let along=hit.sub(a).dot(d)/d.dot(d).max(0.0001);
+      let road=height(self.map,i as f32+along.clamp(0.,1.));
+      if self.y>road+0.95||self.y+0.75<road{continue}
+      best=t;normal=n;
+     }
+    }
    }
+   if best>1.{origin=origin.add(movement);break}
+   origin=origin.add(movement.mul(best)).add(normal.mul(0.035));
+   let vn=self.v.dot(normal);if vn<0.{self.v=self.v.sub(normal.mul(vn*1.08)).mul(.91);self.impact=self.impact.max(-vn);}
+   let remainder=movement.mul(1.-best);movement=remainder.sub(normal.mul(remainder.dot(normal).min(0.))).mul(.91);
+   if movement.len()<0.00001{break}
+  }
+  self.p=origin;
+ }
+ // Four wheel contacts sampled from the actual route profile; critically damped spring travel.
+ // The existing arcade chassis motion is retained; wheel suspension drives visual articulation.
+ fn update_suspension(&mut self){
+  let f=V::new(self.yaw.sin(),self.yaw.cos());let side=V::new(f.z,-f.x);
+  for (i,(x,z)) in WHEEL_XZ.iter().copied().enumerate(){
+   let p=self.p.add(side.mul(x)).add(f.mul(z));let (progress,d)=nearest(p,&self.points,self.closed());
+   let road=if d<=WIDTH&&!gap(self.map,progress.floor() as usize){height(self.map,progress)}else{0.};
+   let wheel_plane=self.y+z*self.pitch.sin();
+   let target=if self.airborne{-0.12}else{(road-wheel_plane).clamp(-0.15,0.12)};
+   let accel=(target-self.suspension[i])*260.-self.suspension_v[i]*29.;
+   self.suspension_v[i]+=accel*DT;
+   self.suspension[i]=(self.suspension[i]+self.suspension_v[i]*DT).clamp(-0.15,0.12);
   }
  }
  fn step(&mut self,gas:f32,brake:f32,steer:f32){
@@ -191,6 +231,7 @@ impl Sim{
     }
    }
   }
+  self.update_suspension();
   self.progress=if self.closed(){progress.rem_euclid(N as f32)}else{progress};
  }
 }
@@ -198,7 +239,7 @@ thread_local!{static SIM:RefCell<Sim>=RefCell::new(Sim::new());static CUSTOM_POI
 #[no_mangle]pub extern "C" fn reset(){SIM.with(|s|{let(map,points)={let q=s.borrow();(q.map,q.points)};*s.borrow_mut()=Sim::with_points(map,points);});}
 #[no_mangle]pub extern "C" fn respawn(){SIM.with(|s|{let mut s=s.borrow_mut();if !s.finished{s.respawn();}});}
 #[no_mangle]pub extern "C" fn step(g:f32,b:f32,t:f32){if g.is_finite()&&b.is_finite()&&t.is_finite(){SIM.with(|s|s.borrow_mut().step(g,b,t));}}
-#[no_mangle]pub extern "C" fn state(i:u32)->f32{SIM.with(|s|{let s=s.borrow();match i{0=>s.p.x,1=>s.p.z,2=>s.yaw,3=>s.v.len()*3.6,4=>s.ticks as f32,5=>s.checkpoint as f32,6=>s.finished as u8 as f32,7=>s.offroad as u8 as f32,8=>s.surface as f32,9=>s.boost_ticks as f32,10=>s.y,11=>s.pitch,12=>s.airborne as u8 as f32,13=>s.progress,14=>s.steer,15=>s.impact,16=>s.v.dot(V::new(s.yaw.sin(),s.yaw.cos())),_=>0.}})}
+#[no_mangle]pub extern "C" fn state(i:u32)->f32{SIM.with(|s|{let s=s.borrow();match i{0=>s.p.x,1=>s.p.z,2=>s.yaw,3=>s.v.len()*3.6,4=>s.ticks as f32,5=>s.checkpoint as f32,6=>s.finished as u8 as f32,7=>s.offroad as u8 as f32,8=>s.surface as f32,9=>s.boost_ticks as f32,10=>s.y,11=>s.pitch,12=>s.airborne as u8 as f32,13=>s.progress,14=>s.steer,15=>s.impact,16=>s.v.dot(V::new(s.yaw.sin(),s.yaw.cos())),17..=20=>s.suspension[(i-17) as usize],_=>0.}})}
 #[no_mangle]pub extern "C" fn track_x(i:u32)->f32{SIM.with(|s|s.borrow().points[i as usize%N].x)}
 #[no_mangle]pub extern "C" fn track_z(i:u32)->f32{SIM.with(|s|s.borrow().points[i as usize%N].z)}
 #[no_mangle]pub extern "C" fn track_y(i:u32)->f32{SIM.with(|s|height(s.borrow().map,(i as usize%N) as f32))}
