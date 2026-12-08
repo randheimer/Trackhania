@@ -1,3 +1,4 @@
+import {storage} from "./storage";
 const defaults={gas:["KeyW","ArrowUp"],brake:["KeyS","ArrowDown","Space"],left:["KeyA","ArrowLeft"],right:["KeyD","ArrowRight"],restart:["KeyR"],checkpoint:["Backspace"],camera:["KeyC"]};
 type Action=keyof typeof defaults;
 const labels:Record<Action,string>={gas:"Beschleunigen",brake:"Bremsen",left:"Links",right:"Rechts",restart:"Neustart",checkpoint:"Checkpoint",camera:"Kamera"};
@@ -9,7 +10,7 @@ export class Controls{
  private deadzone=.12;private pending?:Action;
  private pad={gas:7,brake:6,axis:0};
  constructor(private root:HTMLElement){
-  try{const saved=JSON.parse(localStorage.getItem("trackhania:controls:v1")??"null");if(saved){
+  try{const saved=JSON.parse(storage.getItem("trackhania:controls:v1")??"null");if(saved){
    const all=actions.flatMap(a=>Array.isArray(saved.keys?.[a])?saved.keys[a]:[]);
    if(actions.every(a=>Array.isArray(saved.keys?.[a])&&saved.keys[a].length>=1&&saved.keys[a].length<=3&&saved.keys[a].every((v:unknown)=>typeof v==="string"&&valid(v)))&&new Set(all).size===all.length)this.keys=saved.keys;
    if(Number.isFinite(saved.deadzone))this.deadzone=Math.max(0,Math.min(.4,saved.deadzone));
@@ -17,7 +18,7 @@ export class Controls{
   }}catch{}
   this.render();
  }
- private save(){try{localStorage.setItem("trackhania:controls:v1",JSON.stringify({keys:this.keys,deadzone:this.deadzone,pad:this.pad}));}catch{}}
+ private save(){try{storage.setItem("trackhania:controls:v1",JSON.stringify({keys:this.keys,deadzone:this.deadzone,pad:this.pad}));}catch{}}
  cancel(){if(this.pending){this.pending=undefined;this.render();}}
  capture(e:KeyboardEvent){if(!this.pending)return false;e.preventDefault();e.stopImmediatePropagation();if(e.code==="Escape"){this.cancel();return true;}const status=this.root.querySelector<HTMLElement>(".bind-status")!;
   if(!valid(e.code)){status.textContent="Diese Taste ist nicht verfügbar.";return true;}

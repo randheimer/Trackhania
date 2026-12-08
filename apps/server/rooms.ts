@@ -1,3 +1,4 @@
+import {tracks} from "../web/tracks";
 import type {ServerWebSocket} from "bun";
 import {encodePose,decodePose,type Pose} from "../../packages/protocol/pose";
 export type Client={id:string;name:string;room:string;last:number;ready?:boolean;pose?:Pose;slot?:number;finish?:number;lastCommand?:number};
@@ -24,7 +25,7 @@ export const raceSocket={
   if(now-(ws.data.lastCommand??0)<80)return;ws.data.lastCommand=now;
   if(m?.type==="join"&&!ws.data.room){
    const code=typeof m.room==="string"?m.room.toUpperCase():"",name=typeof m.name==="string"?m.name.trim().slice(0,20):"";
-   if(!/^[A-Z0-9_-]{1,16}$/.test(code)||!name||!Number.isInteger(m.map)||m.map<0||m.map>=25){send(ws,{type:"error",message:"Ungültige Lobby."});ws.close();return;}
+   if(!/^[A-Z0-9_-]{1,16}$/.test(code)||!name||!Number.isInteger(m.map)||m.map<0||m.map>=tracks.length){send(ws,{type:"error",message:"Ungültige Lobby."});ws.close();return;}
    let r=rooms.get(code);if(!r){if(rooms.size>=128){ws.close();return;}r={map:m.map,host:ws.data.id,running:false,clients:new Set(),startAt:0,endAt:0,round:0};rooms.set(code,r);}
    if(r.running||r.clients.size>=8){send(ws,{type:"error",message:r.running?"Rennen läuft bereits.":"Lobby ist voll."});ws.close();return;}
    const used=new Set(Array.from(r.clients,p=>p.data.slot));ws.data.slot=Array.from({length:8},(_,i)=>i).find(i=>!used.has(i));
@@ -35,7 +36,7 @@ export const raceSocket={
   if(r.running&&m?.type==="lobby"&&r.host===ws.data.id){end(r);return;}
   if(!r.running){
    if(m?.type==="ready"&&typeof m.ready==="boolean"){ws.data.ready=m.ready;publish(r);return;}
-   if(m?.type==="map"&&r.host===ws.data.id&&Number.isInteger(m.map)&&m.map>=0&&m.map<25){r.map=m.map;for(const p of r.clients){p.data.ready=false;p.data.finish=undefined;}publish(r);return;}
+   if(m?.type==="map"&&r.host===ws.data.id&&Number.isInteger(m.map)&&m.map>=0&&m.map<tracks.length){r.map=m.map;for(const p of r.clients){p.data.ready=false;p.data.finish=undefined;}publish(r);return;}
    if(m?.type==="start"&&r.host===ws.data.id&&Array.from(r.clients).every(p=>p.data.ready)){
     r.running=true;r.round++;r.startAt=now+4000;r.endAt=r.startAt+180000;
     for(const p of r.clients){p.data.finish=undefined;p.data.pose=undefined;send(p,{type:"start",map:r.map,host:r.host,running:true,round:r.round,startAt:r.startAt,endAt:r.endAt,serverNow:now});}

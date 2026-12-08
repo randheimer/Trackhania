@@ -1,3 +1,4 @@
+import {storage} from "./storage";
 // Cosmetic, collision-free local best-run playback. Not a ranked proof.
 export type Pose=[number,number,number,number,number];
 export type Sample=[number,number,number,number,number,number];
@@ -6,14 +7,14 @@ const LIMIT=7200;
 const key=(map:number|string)=>"trackhania:physics-4:"+map;
 export function loadRecord(map:number|string):RecordData|null{
  try{
-  const v=JSON.parse(localStorage.getItem(key(map))??"null") as RecordData|null;
+  const v=JSON.parse(storage.getItem(key(map))??"null") as RecordData|null;
   if(!v||!Number.isInteger(v.ticks)||v.ticks<=0||!Array.isArray(v.samples)||v.samples.length>LIMIT)return null;
   let last=-1;for(const s of v.samples){if(!Array.isArray(s)||s.length!==6||!s.every(Number.isFinite)||!Number.isInteger(s[0])||s[0]<=last||s[0]>v.ticks)return null;last=s[0];}
   if(v.splits!==undefined&&(!Array.isArray(v.splits)||v.splits.length>4||!v.splits.every(n=>Number.isFinite(n)&&n>=0&&n<=v.ticks)))delete v.splits;
   return v;
  }catch{return null;}
 }
-export function saveRecord(map:number|string,v:RecordData){try{localStorage.setItem(key(map),JSON.stringify(v));}catch{/* Session best remains available. */}}
+export function saveRecord(map:number|string,v:RecordData){try{storage.setItem(key(map),JSON.stringify(v));}catch{/* Session best remains available. */}}
 export class Recorder{
  samples:Sample[]=[];private overflow=false;
  add(tick:number,x:number,z:number,yaw:number,y=0,pitch=0,force=false){

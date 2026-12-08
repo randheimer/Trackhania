@@ -1,3 +1,4 @@
+import {storage} from "./storage";
 export const liveries=[
  {name:"Factory",body:[.12,.19,.29],stripe:[.78,.09,.075]},
  {name:"Rosso",body:[.72,.035,.035],stripe:[.94,.92,.84]},
@@ -8,8 +9,8 @@ export const liveries=[
  {name:"Midnight",body:[.035,.04,.055],stripe:[.65,.53,.26]}
 ] as const;
 export function setupLiveries(root:HTMLElement,apply:(i:number)=>void){
- let selected=0;try{const n=Number(localStorage.getItem("trackhania:livery"));if(Number.isInteger(n)&&liveries[n])selected=n;}catch{}
+ let selected=0;try{const n=Number(storage.getItem("trackhania:livery"));if(Number.isInteger(n)&&liveries[n])selected=n;}catch{}
  const render=()=>{root.querySelectorAll("button").forEach((b,i)=>b.setAttribute("aria-pressed",String(i===selected)));};
- liveries.forEach((v,i)=>{const b=document.createElement("button");b.type="button";b.textContent=v.name;b.className="livery livery-"+i;b.addEventListener("click",()=>{selected=i;apply(i);try{localStorage.setItem("trackhania:livery",String(i));}catch{}render();});root.append(b);});
+ liveries.forEach((v,i)=>{const b=document.createElement("button");b.type="button";b.textContent=v.name;b.className="livery livery-"+i;b.addEventListener("click",()=>{selected=i;apply(i);try{storage.setItem("trackhania:livery",String(i));}catch{}render();});root.append(b);});
  apply(selected);render();
 }

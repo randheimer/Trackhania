@@ -17,12 +17,12 @@ Open http://localhost:3001 in a desktop browser with WebGPU support. Default por
 
 ## Current features
 
-- Full-screen tile menu, solo campaign and difficulty filters, 25 original point-to-point tracks, records, ghost runs, checkpoint splits, settings and race HUD.
+- Full-screen tile menu, solo campaign and difficulty filters, 50 original point-to-point tracks, records, ghost runs, checkpoint splits, settings and race HUD.
 - Fixed 120 Hz Rust/WASM arcade simulation, surface grip, turbo, elevation profiles and basic ballistic jumps.
 - Directional swept checkpoint crossing, campaign guardrails with swept-disk contact approximation, wheel spin and front-wheel steering animation. No full chassis contact or suspension animation yet.
 - Original procedural formula car, stadium geometry, native WebGPU lighting, contact shadows, track minimaps.
 - Flat waypoint-based custom closed-circuit editor with undo, import/export and test drive.
-- Local bests, cosmetic replay data and preferences in localStorage. Physics version 4 isolates incompatible previous records.
+- Local bests, cosmetic replay data and preferences in versioned IndexedDB (legacy localStorage migration and fallback). Physics version 4 isolates incompatible previous records.
 - Casual private Bun WebSocket rooms for up to eight drivers, cosmetic interpolated peer vehicles on a shared track. No ranked server-authoritative gameplay, countdown or matchmaking yet.
 
 ## Multiplayer
@@ -31,7 +31,7 @@ All drivers need the same server. By default it listens only on 127.0.0.1. On a 
 
 ## Development status
 
-Code-only iteration requested by owner. CI is manual-only. No builds, tests, GPU profiling or gameplay verification performed for the latest changes. The initial local build was reported successful earlier, but that does not verify subsequent versions. Full Rapier3D vehicle contact, wallrides, loops, banked roads, professional Blender car assets, wheel suspension, dedicated race recordings, modular 3D editor, validated multiplayer, IndexedDB and performance verification remain open. No deployment.
+Code-only iteration requested by owner. CI is manual-only. No builds, tests, GPU profiling or gameplay verification performed for the latest changes. The initial local build was reported successful earlier, but that does not verify subsequent versions. Full Rapier3D vehicle contact, wallrides, loops, banked roads, professional Blender car assets, wheel suspension, dedicated race recordings, modular 3D editor, validated multiplayer, performance verification remains open. No deployment.
 
 ## Optional developer commands
 
@@ -48,3 +48,6 @@ Keyboard bindings, gamepad axis/buttons and deadzone are editable and stored loc
 Server-scheduled 4-second start and 3-minute round, monotonic client clock offset estimated by ping RTT, casual finish arrival times and return to lobby. Pose updates use a 12-byte versioned quantized binary frame, suppress unchanged poses and drop backlogged pose sends. Lobby messages remain JSON. Results are unverified and cannot become local PBs; no anti-cheat or authoritative simulation yet. Full delta baselines and bandwidth measurement remain open. No build/test execution.
 
 Best-run replay viewer: play/pause, seek, 0.25x–2x speed, chase/close/overhead views and return to records. Recorded poses are cosmetic and do not verify race inputs. No build/test execution.
+
+## Stadium Series 02 and offline storage
+25 additional independently authored control-point layouts, preserving all original map IDs and PBs. Five difficulty groups in each series, shared solo and multiplayer track catalog. Medal targets and jump tuning are provisional and not playtested. IndexedDB stores local bests, cosmetic replays, settings, custom track layout and control/livery preferences. Existing localStorage values migrate on launch; fallback is available. The generated service worker caches the current build and available audio locally on first successful load in a secure context. Solo can subsequently reload without a running server while the cache remains available. Multiplayer still requires a server. Close all game tabs to activate pending updates. Browser storage can be cleared or evicted. No build/test execution.

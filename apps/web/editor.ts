@@ -1,3 +1,4 @@
+import {storage} from "./storage";
 import type {Vec} from "./math";
 type P=[number,number];
 type Layout={version:1;points:P[]};
@@ -48,7 +49,7 @@ export function setupEditor(onDrive:(points:Vec[])=>void){
  const dialog=document.querySelector<HTMLDialogElement>("#editor")!, canvas=document.querySelector<HTMLCanvasElement>("#layout")!,ctx=canvas.getContext("2d")!;
  const status=document.querySelector<HTMLElement>("#editor-status")!,file=document.querySelector<HTMLInputElement>("#import-track")!;
  let points=initial.map(p=>[...p] as P),selected=-1,drag=false,history:P[][]=[];
- try{const raw=localStorage.getItem(storageKey);if(raw)points=parse(JSON.parse(raw));}catch{}
+ try{const raw=storage.getItem(storageKey);if(raw)points=parse(JSON.parse(raw));}catch{}
  const snapshot=()=>{history.push(points.map(p=>[...p] as P));if(history.length>40)history.shift();};
  const xy=(p:P):P=>[(p[0]+180)*canvas.width/360,(p[1]+180)*canvas.height/360];
  const pointer=(e:PointerEvent):P=>{const r=canvas.getBoundingClientRect();return [Math.max(-150,Math.min(150,Math.round((e.clientX-r.left)/r.width*360-180))),Math.max(-150,Math.min(150,Math.round((e.clientY-r.top)/r.height*360-180)))];};
@@ -74,7 +75,7 @@ export function setupEditor(onDrive:(points:Vec[])=>void){
  button("#editor-undo",()=>{const p=history.pop();if(p){points=p;selected=-1;draw();}});
  button("#editor-remove",()=>{if(selected>=0){snapshot();points.splice(selected,1);selected=-1;draw();}});
  button("#editor-clear",()=>{snapshot();points=[];selected=-1;draw();});
- button("#editor-drive",()=>{try{const p=bake(points);onDrive(p);try{localStorage.setItem(storageKey,JSON.stringify({version:1,points}));}catch{}dialog.close();}catch(e){status.textContent=(e as Error).message;}});
+ button("#editor-drive",()=>{try{const p=bake(points);onDrive(p);try{storage.setItem(storageKey,JSON.stringify({version:1,points}));}catch{}dialog.close();}catch(e){status.textContent=(e as Error).message;}});
  button("#editor-export",()=>{try{bake(points);const url=URL.createObjectURL(new Blob([JSON.stringify({version:1,points})],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="trackhania-track.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){status.textContent=(e as Error).message;}});
  file.addEventListener("change",async()=>{try{const item=file.files?.[0];if(!item)return;if(item.size>16000)throw Error("Datei zu groß.");const p=parse(JSON.parse(await item.text()));bake(p);snapshot();points=p;selected=-1;draw();}catch(e){status.textContent=(e as Error).message;}finally{file.value="";}});
  return dialog;
