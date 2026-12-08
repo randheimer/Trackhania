@@ -15,6 +15,22 @@ export class Mesh{
   this.quad(c,d,i,g,shade(.75));this.quad(d,a,e,i,shade(.83));this.quad(d,c,b,a,shade(.5));
  }
 }
+const letters:Record<string,string[]>={"1":["010","110","010","010","010","010","111"],"2":["01110","10001","00001","00010","00100","01000","11111"],"3":["11110","00001","00001","01110","00001","00001","11110"],"A":["01110","10001","10001","11111","10001","10001","10001"],"C":["01111","10000","10000","10000","10000","10000","01111"],"E":["11111","10000","10000","11110","10000","10000","11111"],"F":["11111","10000","10000","11110","10000","10000","10000"],"H":["10001","10001","10001","11111","10001","10001","10001"],"I":["111","010","010","010","010","010","111"],"K":["10001","10010","10100","11000","10100","10010","10001"],"N":["10001","11001","10101","10011","10001","10001","10001"],"O":["01110","10001","10001","10001","10001","10001","01110"],"P":["11110","10001","10001","11110","10000","10000","10000"],"R":["11110","10001","10001","11110","10100","10010","10001"],"S":["01111","10000","10000","01110","00001","00001","11110"],"T":["11111","00100","00100","00100","00100","00100","00100"]," ":["000","000","000","000","000","000","000"]};
+function gateText(m:Mesh,p:Vec,angle:number,label:string,h:number){
+ const rows=label.split("").map(c=>letters[c]??letters[" "]);const width=rows.reduce((n,r)=>n+r[0].length+1,0)-1;
+ const scale=Math.min(.14,13/(width+2));const co=Math.cos(angle),si=Math.sin(angle);
+ const point=(u:number,v:number,d:number):Vec=>[p[0]+u*si+d*co,p[1]+h+v,p[2]+u*co-d*si];
+ for(const side of [-1,1]){
+  const face=side*.19;const w=(width+4)*scale/2;
+  m.quad(point(-w,-.18,face),point(w,-.18,face),point(w,7*scale+.18,face),point(-w,7*scale+.18,face),[.055,.075,.09]);
+  let cursor=-width*scale/2;
+  for(const glyph of rows){for(let y=0;y<7;y++)for(let x=0;x<glyph[y].length;x++){if(glyph[y][x]!=="1")continue;
+   const u=cursor+x*scale,v=(6-y)*scale,offset=side*.195;
+   const pos=(a:number,b:number)=>point(side*a,b,offset);
+   m.quad(pos(u,v),pos(u+scale*.92,v),pos(u+scale*.92,v+scale*.92),pos(u,v+scale*.92),[.92,.94,.96]);
+  }cursor+=(glyph[0].length+1)*scale;}
+ }
+}
 export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],closed=false,rails:boolean[]=[],theme=0):Mesh{
  const m=new Mesh();const palette:Color[]=[[.20,.43,.20],[.36,.40,.22],[.30,.42,.48],[.38,.29,.21],[.24,.32,.28]];const themeId=theme%palette.length;m.quad([-250,-.15,-250],[250,-.15,-250],[250,-.15,250],[-250,-.15,250],palette[themeId]);
  const n=points.length;
@@ -62,7 +78,7 @@ export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],close
    const a=edge(i,-8.5,0),b=edge(i,8.5,0),p=points[i],angle=Math.atan2(b[0]-a[0],b[2]-a[2]);
    const col:Color=i===0?[.1,.8,.42]:[.05,.5,1];
    m.box(a[0],a[1],a[2],.28,7,.28,col);m.box(b[0],b[1],b[2],.28,7,.28,col);
-   m.box(p[0],p[1]+6.8,p[2],.32,.30,17.4,col,angle);
+   m.box(p[0],p[1]+6.8,p[2],.32,.30,17.4,col,angle);gateText(m,p,angle,i===0?"START":"CHECKPOINT "+(closed?i/32:[48,64,112].indexOf(i)+1),5.65);
    for(let k=0;k<16;k++){
     const u=-8+k,cc:Color=k%2?[.92,.94,.96]:[.05,.07,.08];
     m.quad(edge(i,u,.04),edge(i,u+1,.04),edge(j,u+1,.04),edge(j,u,.04),cc);
@@ -71,7 +87,7 @@ export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],close
  }
  if(!closed){
   const i=n-1,a=edge(i,-8.5,0),b=edge(i,8.5,0),p=points[i],angle=Math.atan2(b[0]-a[0],b[2]-a[2]);
-  const red:Color=[.8,.12,.09];m.box(a[0],a[1],a[2],.65,5.5,.65,red);m.box(b[0],b[1],b[2],.65,5.5,.65,red);m.box(p[0],p[1]+5,p[2],.65,.8,17.4,red,angle);
+  const red:Color=[.8,.12,.09];m.box(a[0],a[1],a[2],.65,5.5,.65,red);m.box(b[0],b[1],b[2],.65,5.5,.65,red);m.box(p[0],p[1]+5,p[2],.65,.8,17.4,red,angle);gateText(m,p,angle,"FINISH",4.1);
   const prev=points[i-1],dx=p[0]-prev[0],dz=p[2]-prev[2],l=Math.hypot(dx,dz),extension:Vec=[dx/l*12,0,dz/l*12];
   const end=(v:Vec):Vec=>[v[0]+extension[0],v[1],v[2]+extension[2]];
   m.quad(edge(i,-8,0),edge(i,8,0),end(edge(i,8,0)),end(edge(i,-8,0)),[.25,.28,.32]);
@@ -86,6 +102,7 @@ export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],close
    m.box(Math.cos(a)*r,3+k*.8,Math.sin(a)*r,34,.8,13-k*1.7,k%2?palette[themeId]:[.40,.43,.47],rot);
   }
   m.box(x,8.5,z,35,.4,9,[.48,.52,.56],rot);
+  if((i+themeId)%4===0){m.box(x,9,z,35,.32,16,[.30,.34,.38],rot);for(const off of [-13,13])m.box(x+off*Math.cos(rot),3,z-off*Math.sin(rot),.38,6,.38,[.64,.67,.70],rot);}
   if(i%4===0){
    m.box(Math.cos(a)*229,0,Math.sin(a)*229,.7,18,.7,[.55,.59,.63]);
    m.box(Math.cos(a)*229,17,Math.sin(a)*229,5,1.3,1,[.83,.87,.89],rot);

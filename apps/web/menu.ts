@@ -52,7 +52,7 @@ export function setupMenu(previews:Preview[],h:Hooks){
  };
  const showPage=(p:Page)=>{page=p;root.dataset.page=p;root.querySelectorAll<HTMLElement>("[data-menu-page]").forEach(v=>v.hidden=v.dataset.menuPage!==p);root.querySelectorAll<HTMLButtonElement>("[data-nav]").forEach(b=>b.setAttribute("aria-current",String(b.dataset.nav===p)));refresh();};
  function show(){root.hidden=false;document.body.classList.add("menu-open");showPage("home");}
- function hide(){root.hidden=true;document.body.classList.remove("menu-open");}
+ function hide(){observer.disconnect();root.hidden=true;document.body.classList.remove("menu-open");}
  root.querySelectorAll<HTMLButtonElement>("[data-nav]").forEach(b=>b.addEventListener("click",()=>showPage(b.dataset.nav as Page)));
  root.querySelectorAll<HTMLButtonElement>("[data-tier]").forEach(b=>b.addEventListener("click",()=>{tier=b.dataset.tier!;root.querySelectorAll<HTMLButtonElement>(".tier-button").forEach(v=>v.setAttribute("aria-pressed",String(v===b)));refresh();}));
  q<HTMLSelectElement>("#campaign-series").addEventListener("change",()=>{series=q<HTMLSelectElement>("#campaign-series").value;refresh();});

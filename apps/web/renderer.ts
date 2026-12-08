@@ -87,8 +87,8 @@ export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[],surface
     let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
     for(const v of p){minX=Math.min(minX,v[0]);maxX=Math.max(maxX,v[0]);minZ=Math.min(minZ,v[2]);maxZ=Math.max(maxZ,v[2]);}
     const x=(minX+maxX)/2,z=(minZ+maxZ)/2,span=Math.max(maxX-minX,maxZ-minZ,100);
-    const eye:Vec=[x+span*.38,span*1.05,z+span*.45],u=new Float32Array(24);
-    u.set(camera(eye,[x,0,z],w/h,1.05));u.set([eye[0],eye[1],eye[2],1,10000,10000,10000,0],16);
+    const eye:Vec=[x+span*.27,span*.87,z+span*.34],u=new Float32Array(24);
+    u.set(camera(eye,[x,0,z],w/h,1.22));u.set([eye[0],eye[1],eye[2],1,10000,10000,10000,0],16);
     device.queue.writeBuffer(vb,0,data);device.queue.writeBuffer(ub,0,u);
     const bg=device.createBindGroup({layout,entries:[{binding:0,resource:{buffer:ub}}]});
     const enc=device.createCommandEncoder(),pass=enc.beginRenderPass({colorAttachments:[{view:tex.createView(),clearValue:{r:.52,g:.70,b:.86,a:1},loadOp:"clear",storeOp:"store"}],depthStencilAttachment:{view:d.createView(),depthClearValue:1,depthLoadOp:"clear",depthStoreOp:"discard"}});
@@ -101,7 +101,7 @@ export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[],surface
  }
  let eye:Vec|undefined;let lost=false;let resolution=1;
  void device.lost.then(()=>{lost=true;document.querySelector("#message")!.textContent="Grafikgerät verloren. Bitte Seite neu laden.";});
- return {renderPreview,setLivery(index:number){const l=liveries[index];if(!l)return;for(let i=3;i<carBase.length;i+=6){const r=factoryBase[i],g=factoryBase[i+1],b=factoryBase[i+2];const shade=g/.19;const blue=shade>.4&&shade<1.1&&Math.abs(r-.12*shade)<.00001&&Math.abs(b-.29*shade)<.00001;const k=r/.78;const red=k>.4&&k<1.1&&Math.abs(g-.09*k)<.00001&&Math.abs(b-.075*k)<.00001;const c=blue?l.body:red?l.stripe:undefined;for(let j=0;j<3;j++)carBase[(i-3)/6*10+3+j]=c?c[j]*(blue?shade:k):factoryBase[i+j];}device.queue.writeBuffer(carBuffer,0,carBase);},setQuality(value:number){resolution=value;},isLost(){return lost;},setTrack(p:Vec[],s:number[],g:boolean[],loop=false,r:boolean[]=[],id=0){
+ return {renderPreview,setLivery(index:number){const l=liveries[index];if(!l)return;for(let i=3;i<factoryBase.length;i+=6){const r=factoryBase[i],g=factoryBase[i+1],b=factoryBase[i+2];const shade=g/.19;const blue=shade>.4&&shade<1.1&&Math.abs(r-.12*shade)<.00001&&Math.abs(b-.29*shade)<.00001;const k=r/.78;const red=k>.4&&k<1.1&&Math.abs(g-.09*k)<.00001&&Math.abs(b-.075*k)<.00001;const c=blue?l.body:red?l.stripe:undefined;for(let j=0;j<3;j++)carBase[(i-3)/6*10+3+j]=c?c[j]*(blue?shade:k):factoryBase[i+j];}device.queue.writeBuffer(carBuffer,0,carBase);},setQuality(value:number){resolution=value;},isLost(){return lost;},setTrack(p:Vec[],s:number[],g:boolean[],loop=false,r:boolean[]=[],id=0){
   const data=new Float32Array(makeTrack(p,s,g,loop,r,id).data);
   const next=device.createBuffer({size:data.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
   device.queue.writeBuffer(next,0,data);const old=staticBuf;staticBuf=next;track=data;
