@@ -14,22 +14,27 @@ export class Mesh{
   this.quad(c,d,i,g,shade(.75));this.quad(d,a,e,i,shade(.83));this.quad(d,c,b,a,shade(.5));
  }
 }
-export function makeTrack(points:Vec[],surfaces:number[]):Mesh{
- const m=new Mesh();m.quad([-210,-.15,-210],[210,-.15,-210],[210,-.15,210],[-210,-.15,210],[.20,.43,.20]);
+export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],closed=false):Mesh{
+ const m=new Mesh();m.quad([-250,-.15,-250],[250,-.15,-250],[250,-.15,250],[-250,-.15,250],[.20,.43,.20]);
  const n=points.length;
  const edge=(i:number,offset:number,y:number):Vec=>{
-  const p=points[(i+n)%n],a=points[(i+n-1)%n],b=points[(i+1)%n];
+  const p=points[i],a=points[closed?(i+n-1)%n:Math.max(0,i-1)],b=points[closed?(i+1)%n:Math.min(n-1,i+1)];
   const dx=b[0]-a[0],dz=b[2]-a[2],len=Math.hypot(dx,dz);
-  return [p[0]+dz/len*offset,y,p[2]-dx/len*offset];
+  return [p[0]+dz/len*offset,p[1]+y,p[2]-dx/len*offset];
  };
- for(let i=0;i<n;i++){
+ for(let i=0;i<(closed?n:n-1);i++){
   const j=(i+1)%n;
+  if(gaps[i])continue;
   const surface=surfaces[i]??0;
   const road:Color=surface===1?[.57,.33,.15]:surface===2?[.48,.76,.88]:surface===3?[.12,.33,.40]:[.25,.28,.32];
   m.quad(edge(i,-8,0),edge(i,8,0),edge(j,8,0),edge(j,-8,0),road);
   if(surface===3){
    m.quad(edge(i,-6,.018),edge(i,6,.018),edge(j,6,.018),edge(j,-6,.018),[.95,.58,.08]);
    m.tri(edge(i,-3,.03),edge(i,3,.03),edge(j,0,.03),[.97,.98,.85]);
+  }
+  if(points[i][1]>.2||points[j][1]>.2){
+   for(const s of [-1,1])m.quad(edge(i,s*8,0),edge(j,s*8,0),edge(j,s*8,-.4),edge(i,s*8,-.4),[.30,.33,.36]);
+   if(i%5===0&&points[i][1]>1.2){for(const s of [-1,1]){const e=edge(i,s*6,-.4);m.box(e[0],0,e[2],.8,e[1],.8,[.45,.48,.50]);}}
   }
   const curb:Color=i%2?[.85,.88,.90]:[.8,.10,.12];
   for(const s of [-1,1]){
@@ -43,29 +48,37 @@ export function makeTrack(points:Vec[],surfaces:number[]):Mesh{
    m.quad(edge(i,s*8,-.012),edge(i,s*10,-.012),edge(j,s*10,-.012),edge(j,s*8,-.012),[.40,.43,.42]);
    m.quad(edge(i,s*10,-.025),edge(i,s*13,-.025),edge(j,s*13,-.025),edge(j,s*10,-.025),[.31,.40,.25]);
   }
-  if(i%32===0){
+  if(i%32===0&&!gaps[i]){
    const a=edge(i,-8.5,0),b=edge(i,8.5,0),p=points[i],angle=Math.atan2(b[0]-a[0],b[2]-a[2]);
    const col:Color=i===0?[.1,.8,.42]:[.05,.5,1];
-   m.box(a[0],0,a[2],.55,5,.55,col);m.box(b[0],0,b[2],.55,5,.55,col);
-   m.box(p[0],4.6,p[2],.55,.7,17.4,col,angle);
+   m.box(a[0],a[1],a[2],.55,5,.55,col);m.box(b[0],b[1],b[2],.55,5,.55,col);
+   m.box(p[0],p[1]+4.6,p[2],.55,.7,17.4,col,angle);
    for(let k=0;k<16;k++){
     const u=-8+k,cc:Color=k%2?[.92,.94,.96]:[.05,.07,.08];
     m.quad(edge(i,u,.04),edge(i,u+1,.04),edge(j,u+1,.04),edge(j,u,.04),cc);
    }
   }
  }
+ if(!closed){
+  const i=n-1,a=edge(i,-8.5,0),b=edge(i,8.5,0),p=points[i],angle=Math.atan2(b[0]-a[0],b[2]-a[2]);
+  const red:Color=[.8,.12,.09];m.box(a[0],a[1],a[2],.65,5.5,.65,red);m.box(b[0],b[1],b[2],.65,5.5,.65,red);m.box(p[0],p[1]+5,p[2],.65,.8,17.4,red,angle);
+  const prev=points[i-1],dx=p[0]-prev[0],dz=p[2]-prev[2],l=Math.hypot(dx,dz),extension:Vec=[dx/l*12,0,dz/l*12];
+  const end=(v:Vec):Vec=>[v[0]+extension[0],v[1],v[2]+extension[2]];
+  m.quad(edge(i,-8,0),edge(i,8,0),end(edge(i,8,0)),end(edge(i,-8,0)),[.25,.28,.32]);
+  for(let k=0;k<16;k++){const a=edge(i,-8+k,.025),b=edge(i,-7+k,.025),c:Color=k%2?[.94,.94,.94]:[.06,.07,.08];m.quad(a,b,[b[0]+dx/l,b[1],b[2]+dz/l],[a[0]+dx/l,a[1],a[2]+dz/l],c);}
+ }
  // Outer grandstands, separated from drivable area; no misleading trackside collision geometry.
  for(let i=0;i<32;i++){
-  const a=i/32*Math.PI*2,x=Math.cos(a)*190,z=Math.sin(a)*190,rot=Math.PI/2-a;
+  const a=i/32*Math.PI*2,x=Math.cos(a)*238,z=Math.sin(a)*238,rot=Math.PI/2-a;
   m.box(x,-.1,z,35,3,13,[.34,.37,.40],rot);
   for(let k=0;k<5;k++){
-   const r=190+k*1.25;
+   const r=238+k*1.25;
    m.box(Math.cos(a)*r,3+k*.8,Math.sin(a)*r,34,.8,13-k*1.7,k%2?[.27,.32,.39]:[.40,.43,.47],rot);
   }
   m.box(x,8.5,z,35,.4,9,[.48,.52,.56],rot);
   if(i%4===0){
-   m.box(Math.cos(a)*180,0,Math.sin(a)*180,.7,18,.7,[.55,.59,.63]);
-   m.box(Math.cos(a)*180,17,Math.sin(a)*180,5,1.3,1,[.83,.87,.89],rot);
+   m.box(Math.cos(a)*229,0,Math.sin(a)*229,.7,18,.7,[.55,.59,.63]);
+   m.box(Math.cos(a)*229,17,Math.sin(a)*229,5,1.3,1,[.83,.87,.89],rot);
   }
  }
  return m;

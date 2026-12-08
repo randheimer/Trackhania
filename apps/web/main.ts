@@ -1,10 +1,11 @@
 import {makeRenderer} from "./renderer";
 import type {Vec} from "./math";
-import {tracks,medalFor} from "./tracks";
+import {tracks,medalFor,CUSTOM} from "./tracks";
 import {Recorder,loadRecord,saveRecord,poseAt} from "./replay";
 import {setupEditor,customId} from "./editor";
 import {EngineAudio,drivetrain} from "./audio";
-type Sim={reset():void;respawn():void;step(g:number,b:number,s:number):void;state(i:number):number;track_x(i:number):number;track_z(i:number):number;select_track(i:number):void;track_surface(i:number):number;custom_point(i:number,x:number,z:number):number;custom_commit():number};
+import {Minimap} from "./minimap";
+type Sim={reset():void;respawn():void;step(g:number,b:number,s:number):void;state(i:number):number;track_x(i:number):number;track_z(i:number):number;track_y(i:number):number;track_gap(i:number):number;select_track(i:number):void;track_surface(i:number):number;custom_point(i:number,x:number,z:number):number;custom_commit():number};
 const el=(s:string)=>document.querySelector<HTMLElement>(s)!;
 const message=el("#message"),speedEl=el("#speed"),timeEl=el("#time"),cpEl=el("#cp"),bestEl=el("#best");
 const fmt=(ticks:number)=>{const ms=Math.floor(ticks*1000/120),m=Math.floor(ms/60000),s=Math.floor(ms/1000)%60;return String(m).padStart(2,"0")+":"+String(s).padStart(2,"0")+"."+String(ms%1000).padStart(3,"0");};
@@ -13,29 +14,37 @@ async function main(){
  const {instance}=await WebAssembly.instantiate(await response.arrayBuffer());
  const sim=instance.exports as unknown as Sim;
  let map=0;let recordKey:number|string=0;const select=document.querySelector<HTMLSelectElement>("#track")!;
- tracks.forEach((t,i)=>{const option=new Option(String(i+1).padStart(2,"0")+" / "+t.name,i.toString());select.add(option);});
- const points=():Vec[]=>Array.from({length:128},(_,i)=>[sim.track_x(i),0,sim.track_z(i)]);
+ let group:HTMLOptGroupElement|undefined;
+ tracks.forEach((t,i)=>{if(!group||group.label!==t.group){group=document.createElement("optgroup");group.label=t.group;select.append(group);}group.append(new Option(String(i+1).padStart(2,"0")+" / "+t.name,i.toString()));});
+ const points=():Vec[]=>Array.from({length:128},(_,i)=>[sim.track_x(i),sim.track_y(i),sim.track_z(i)]);
  const surfaces=()=>Array.from({length:128},(_,i)=>sim.track_surface(i));
- const renderer=await makeRenderer(document.querySelector<HTMLCanvasElement>("#game")!,points(),surfaces());
+ const gaps=()=>Array.from({length:128},(_,i)=>sim.track_gap(i)>0);
+ const renderer=await makeRenderer(document.querySelector<HTMLCanvasElement>("#game")!,points(),surfaces(),gaps());
+ const minimap=new Minimap(document.querySelector<HTMLCanvasElement>("#minimap")!);minimap.setTrack(points(),gaps(),false);
+ const trackInfo=el("#track-info"),nextButton=el("#next-track");
+ const refreshTrack=()=>{trackInfo.textContent=map===CUSTOM?"Eigene Strecke · Rundkurs":tracks[map].difficulty;renderer.setTrack(points(),surfaces(),gaps(),map===CUSTOM);minimap.setTrack(points(),gaps(),map===CUSTOM);};
+ trackInfo.textContent=tracks[0].difficulty;
  const ghostToggle=document.querySelector<HTMLInputElement>("#ghost")!;
  const medalEl=el("#medal"),surfaceEl=el("#surface");
  const held=new Set<string>();let paused=false,close=false,last=performance.now(),acc=0,recorded=false;
  let record=loadRecord(recordKey),recorder=new Recorder(),raceGhost=record;
- const updateBest=()=>{bestEl.textContent=record?fmt(record.ticks):"–";medalEl.textContent=map===5?"–":medalFor(map,record?.ticks??0);};
+ const updateBest=()=>{bestEl.textContent=record?fmt(record.ticks):"–";medalEl.textContent=map===CUSTOM?"–":medalFor(map,record?.ticks??0);};
  updateBest();
- const snap=()=>[sim.state(0),sim.state(1),sim.state(2),sim.state(3)];
+ const snap=()=>[sim.state(0),sim.state(1),sim.state(2),sim.state(3),sim.state(10),sim.state(11)];
  let prev=snap(),curr=prev.slice();
  const sync=()=>{acc=0;prev=snap();curr=prev.slice();renderer.resetCamera();};
- const begin=()=>{paused=false;recorded=false;held.clear();sync();recorder=new Recorder();recorder.add(0,curr[0],curr[1],curr[2],true);raceGhost=record;};
+ const begin=()=>{paused=false;recorded=false;held.clear();sync();recorder=new Recorder();recorder.add(0,curr[0],curr[1],curr[2],curr[4],curr[5],true);raceGhost=record;};
  const reset=()=>{sim.reset();begin();};
  begin();
- select.addEventListener("change",()=>{const next=Number(select.value);if(next===5){editor.showModal();select.value=String(map);return;}map=next;recordKey=map;sim.select_track(map);renderer.setTrack(points(),surfaces());record=loadRecord(recordKey);updateBest();begin();select.blur();});
+ const choose=(next:number)=>{if(next<0||next>=tracks.length)return;map=next;select.value=String(map);recordKey=map;sim.select_track(map);refreshTrack();record=loadRecord(recordKey);updateBest();begin();select.blur();};
+ select.addEventListener("change",()=>{const next=Number(select.value);if(next===CUSTOM){editor.showModal();select.value=String(map);return;}choose(next);});
+ nextButton.addEventListener("click",()=>choose(map+1));
  const editor=setupEditor(p=>{
   p.forEach((v,i)=>{if(!sim.custom_point(i,v[0],v[2]))throw Error("Ungültige Streckenkoordinate.");});
   if(!sim.custom_commit())throw Error("Streckenabschnitte ungültig.");
-  map=5;recordKey=customId(p);renderer.setTrack(points(),surfaces());
-  if(!Array.from(select.options).some(o=>o.value==="5"))select.add(new Option("Eigene Strecke","5"));
-  select.value="5";record=loadRecord(recordKey);updateBest();begin();select.blur();
+  map=CUSTOM;recordKey=customId(p);refreshTrack();
+  if(!Array.from(select.options).some(o=>o.value===String(CUSTOM)))select.add(new Option("Eigene Strecke",String(CUSTOM)));
+  select.value=String(CUSTOM);record=loadRecord(recordKey);updateBest();begin();select.blur();
  });
  const settings=document.querySelector<HTMLDialogElement>("#settings")!;
  const audio=new EngineAudio();
@@ -69,20 +78,22 @@ async function main(){
   const steer=Math.max(-1,Math.min(1,Number(down("KeyA","ArrowLeft"))-Number(down("KeyD","ArrowRight"))-(Math.abs(axis)>.12?axis:0)));
   if(!paused&&!editor.open&&!settings.open){acc+=Math.min(dt,.1);let steps=0;while(acc>=1/120&&steps<12){
    prev=curr;sim.step(gas,brake,steer);curr=snap();
-   if(sim.state(4)>0&&!recorded)recorder.add(sim.state(4),curr[0],curr[1],curr[2],sim.state(6)>0);
+   if(sim.state(4)>0&&!recorded)recorder.add(sim.state(4),curr[0],curr[1],curr[2],curr[4],curr[5],sim.state(6)>0);
    if(Math.hypot(curr[0]-prev[0],curr[1]-prev[1])>5){prev=curr.slice();renderer.resetCamera();}
    acc-=1/120;steps++;
   }}
   const alpha=paused||editor.open||settings.open?1:Math.min(1,acc*120);
   const yawDelta=Math.atan2(Math.sin(curr[2]-prev[2]),Math.cos(curr[2]-prev[2]));
-  renderer.draw(prev[0]+(curr[0]-prev[0])*alpha,prev[1]+(curr[1]-prev[1])*alpha,prev[2]+yawDelta*alpha,curr[3],Math.min(dt,.1),close,ghostToggle.checked?poseAt(raceGhost,Math.max(0,sim.state(4)-1+alpha)):undefined);
+  renderer.draw(prev[0]+(curr[0]-prev[0])*alpha,prev[1]+(curr[1]-prev[1])*alpha,prev[2]+yawDelta*alpha,curr[3],Math.min(dt,.1),close,ghostToggle.checked?poseAt(raceGhost,Math.max(0,sim.state(4)-1+alpha)):undefined,prev[4]+(curr[4]-prev[4])*alpha,prev[5]+(curr[5]-prev[5])*alpha);
+  minimap.draw(curr[0],curr[1]);
   const ticks=sim.state(4),cp=sim.state(5),finished=sim.state(6)>0;
+  nextButton.hidden=!(finished&&map!==CUSTOM&&map<tracks.length-1);
   const drive=drivetrain(curr[3],gas);el("#gear").textContent=String(drive.gear);const rpm=document.querySelector<HTMLProgressElement>("#rpm")!;rpm.value=drive.rpm;
   speedEl.textContent=String(Math.round(curr[3]));timeEl.textContent=fmt(ticks);cpEl.textContent=Math.min(3,cp)+" / 3";
   if(finished&&!recorded){recorded=true;if(!record||ticks<record.ticks){record=recorder.finish(ticks);saveRecord(recordKey,record);updateBest();}}
   const boost=sim.state(9)>0;surfaceEl.textContent=boost?"TURBO":(["Asphalt","Erde","Eis","Turbo","Gras"][sim.state(8)]??"Asphalt");surfaceEl.classList.toggle("boost",boost);
   audio.update(curr[3],gas,steer,sim.state(8)!==0,boost,!paused&&!editor.open&&!settings.open&&!finished&&!renderer.isLost());
-  message.textContent=renderer.isLost()?"Grafikgerät verloren. Bitte Seite neu laden.":paused?"Pause · ESC zum Fortsetzen":finished?"Ziel! "+fmt(ticks)+(map===5?"":" · "+medalFor(map,ticks))+" · R für neuen Versuch":!ticks?"W / ↑ zum Starten":sim.state(7)>0?"Abseits der Strecke":"";
+  message.textContent=renderer.isLost()?"Grafikgerät verloren. Bitte Seite neu laden.":paused?"Pause · ESC zum Fortsetzen":finished?"Ziel! "+fmt(ticks)+(map===CUSTOM?"":" · "+medalFor(map,ticks))+" · R für neuen Versuch":!ticks?"W / ↑ zum Starten":sim.state(12)>0?"":sim.state(7)>0?"Abseits der Strecke":"";
   requestAnimationFrame(frame);
  }
  requestAnimationFrame(frame);
