@@ -7,7 +7,7 @@ import {EngineAudio,drivetrain} from "./audio";
 import {Minimap} from "./minimap";
 import {setupMenu} from "./menu";
 import {Network} from "./network";
-type Sim={reset():void;respawn():void;step(g:number,b:number,s:number):void;state(i:number):number;track_x(i:number):number;track_z(i:number):number;track_y(i:number):number;track_gap(i:number):number;select_track(i:number):void;track_surface(i:number):number;custom_point(i:number,x:number,z:number):number;custom_commit():number};
+type Sim={reset():void;respawn():void;step(g:number,b:number,s:number):void;state(i:number):number;track_x(i:number):number;track_z(i:number):number;track_y(i:number):number;track_gap(i:number):number;track_rail(i:number):number;select_track(i:number):void;track_surface(i:number):number;custom_point(i:number,x:number,z:number):number;custom_commit():number};
 const el=(s:string)=>document.querySelector<HTMLElement>(s)!;
 const message=el("#message"),speedEl=el("#speed"),timeEl=el("#time"),cpEl=el("#cp"),bestEl=el("#best");
 const fmt=(ticks:number)=>{const ms=Math.floor(ticks*1000/120),m=Math.floor(ms/60000),s=Math.floor(ms/1000)%60;return String(m).padStart(2,"0")+":"+String(s).padStart(2,"0")+"."+String(ms%1000).padStart(3,"0");};
@@ -21,11 +21,12 @@ async function main(){
  const points=():Vec[]=>Array.from({length:128},(_,i)=>[sim.track_x(i),sim.track_y(i),sim.track_z(i)]);
  const surfaces=()=>Array.from({length:128},(_,i)=>sim.track_surface(i));
  const gaps=()=>Array.from({length:128},(_,i)=>sim.track_gap(i)>0);
+ const rails=()=>Array.from({length:128},(_,i)=>sim.track_rail(i)>0);
  const previews=tracks.map((_,i)=>{sim.select_track(i);return {points:points(),gaps:gaps()};});sim.select_track(0);
- const renderer=await makeRenderer(document.querySelector<HTMLCanvasElement>("#game")!,points(),surfaces(),gaps());
+ const renderer=await makeRenderer(document.querySelector<HTMLCanvasElement>("#game")!,points(),surfaces(),gaps(),false,rails());
  const minimap=new Minimap(document.querySelector<HTMLCanvasElement>("#minimap")!);minimap.setTrack(points(),gaps(),false);
  const trackInfo=el("#track-info"),nextButton=el("#next-track");
- const refreshTrack=()=>{el("#race-title").textContent=map===CUSTOM?"EIGENE STRECKE":tracks[map].name.toUpperCase();trackInfo.textContent=map===CUSTOM?"Eigene Strecke · Rundkurs":tracks[map].difficulty;renderer.setTrack(points(),surfaces(),gaps(),map===CUSTOM);minimap.setTrack(points(),gaps(),map===CUSTOM);};
+ const refreshTrack=()=>{el("#race-title").textContent=map===CUSTOM?"EIGENE STRECKE":tracks[map].name.toUpperCase();trackInfo.textContent=map===CUSTOM?"Eigene Strecke · Rundkurs":tracks[map].difficulty;renderer.setTrack(points(),surfaces(),gaps(),map===CUSTOM,rails());minimap.setTrack(points(),gaps(),map===CUSTOM);};
  trackInfo.textContent=tracks[0].difficulty;
  const ghostToggle=document.querySelector<HTMLInputElement>("#ghost")!;
  const medalEl=el("#medal"),surfaceEl=el("#surface");
@@ -108,7 +109,7 @@ async function main(){
   }}
   const alpha=paused||editor.open||settings.open?1:Math.min(1,acc*120);
   const yawDelta=Math.atan2(Math.sin(curr[2]-prev[2]),Math.cos(curr[2]-prev[2]));
-  renderer.draw(prev[0]+(curr[0]-prev[0])*alpha,prev[1]+(curr[1]-prev[1])*alpha,prev[2]+yawDelta*alpha,curr[3],Math.min(dt,.1),close,ghostToggle.checked?poseAt(raceGhost,Math.max(0,sim.state(4)-1+alpha)):undefined,prev[4]+(curr[4]-prev[4])*alpha,prev[5]+(curr[5]-prev[5])*alpha,network.otherPoses(now));
+  renderer.draw(prev[0]+(curr[0]-prev[0])*alpha,prev[1]+(curr[1]-prev[1])*alpha,prev[2]+yawDelta*alpha,curr[3],Math.min(dt,.1),close,ghostToggle.checked?poseAt(raceGhost,Math.max(0,sim.state(4)-1+alpha)):undefined,prev[4]+(curr[4]-prev[4])*alpha,prev[5]+(curr[5]-prev[5])*alpha,network.otherPoses(now),sim.state(14),!paused&&!menu.isOpen()&&!editor.open&&!settings.open&&!sim.state(6)?sim.state(16)*Math.min(dt,.1):0);
   if(!menu.isOpen()&&network.connected())network.send([curr[0],curr[1],curr[2],curr[4],curr[5]]);
   minimap.draw(curr[0],curr[1]);
   const ticks=sim.state(4),cp=sim.state(5),finished=sim.state(6)>0;
@@ -120,7 +121,7 @@ async function main(){
   if(finished&&!recorded){recorded=true;if(!record||ticks<record.ticks){record={...recorder.finish(ticks),splits:splits.slice()};saveRecord(recordKey,record);updateBest();}}
   const boost=sim.state(9)>0;surfaceEl.textContent=boost?"TURBO":(["Asphalt","Erde","Eis","Turbo","Gras"][sim.state(8)]??"Asphalt");surfaceEl.classList.toggle("boost",boost);
   audio.update(curr[3],gas,steer,sim.state(8)!==0,boost,!menu.isOpen()&&!paused&&!editor.open&&!settings.open&&!finished&&!renderer.isLost());
-  message.textContent=renderer.isLost()?"Grafikgerät verloren. Bitte Seite neu laden.":paused?"Pause · Menü zum Fortsetzen":finished?"Ziel! "+fmt(ticks)+(map===CUSTOM?"":" · "+medalFor(map,ticks))+" · R für neuen Versuch":!ticks?"W / ↑ zum Starten":sim.state(12)>0?"":sim.state(7)>0?"Abseits der Strecke":"";
+  message.textContent=renderer.isLost()?"Grafikgerät verloren. Bitte Seite neu laden.":paused?"Pause · Menü zum Fortsetzen":finished?"Ziel! "+fmt(ticks)+(map===CUSTOM?"":" · "+medalFor(map,ticks))+" · R für neuen Versuch":!ticks?"W / ↑ zum Starten":sim.state(15)>3?"Kontakt mit Leitplanke":sim.state(12)>0?"":sim.state(7)>0?"Abseits der Strecke":"";
   el("#audio-status").textContent=audio.status()==="recording"?"Motor: Aufnahme":audio.status()==="fallback"?"Motor: Offline-Ersatzsound":audio.status()==="loading"?"Motor: lädt…":"Audio beim Start aktivieren";
   requestAnimationFrame(frame);
  }
