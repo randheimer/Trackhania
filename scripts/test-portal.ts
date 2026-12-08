@@ -37,18 +37,50 @@ async function browserSmoke(executable:string,url:string){
     ws.send(JSON.stringify({id:seq,method,params}));
    });
   }
-  await cdpCall("Page.navigate",{url});
+  await cdpCall("Emulation.setFocusEmulationEnabled",{enabled:true});await cdpCall("Page.navigate",{url});
   let state:any;
   for(let i=0;i<60;i++){
    state=(await cdpCall("Runtime.evaluate",{expression:'({room:window.gridGame?.currentRoom(),game:window.gridGame?.game,search:location.search,status:document.querySelector("#online-status")?.textContent,error:document.querySelector("#message")?.textContent})',returnByValue:true})).result.value;
    if(state?.room==="SMOKE1")break;
    await Bun.sleep(200);
   }
-  ws.close();
+
   assert.equal(state?.game,"trackhania",JSON.stringify(state));
   assert.equal(state?.room,"SMOKE1",JSON.stringify(state));
   assert.equal(state?.search,"",JSON.stringify(state));
   console.log("OK (Chromium): query consumed, bridge registered, and browser joined existing Trackhania lobby.");
+ const evaluate=async(expression:string)=>(await cdpCall("Runtime.evaluate",{expression,returnByValue:true})).result.value;
+ const key=async(code:string,key:string,type:string)=>cdpCall("Input.dispatchKeyEvent",{type,code,key});
+ const press=async(code:string,keyName=code)=>{await key(code,keyName,"rawKeyDown");await key(code,keyName,"keyUp");};
+ async function rect(selector:string){return evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);}
+ assert.equal(await evaluate('document.querySelectorAll("#online-track-list [role=option]").length'),50);
+ assert.equal(await evaluate('document.querySelector("#online-track").getClientRects().length'),0);
+ await evaluate('document.querySelector("#leave-room").click();document.querySelector("#online-track + div button").focus()');
+ await press("ArrowDown");await press("End");await press("Enter");
+ assert.equal(await evaluate('document.querySelector("#online-track").value'),"49");
+ const cb=await rect("#spectator-mode"),label=await rect(".spectator-toggle span");
+ assert.ok(cb.x<label.x&&Math.abs(cb.y-label.y)<2);
+ await cdpCall("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:cb.x,y:cb.y}]});
+ await cdpCall("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+ assert.equal(await evaluate('document.querySelector("#spectator-mode").checked'),true);
+ await evaluate('document.querySelector("[data-nav=records]").click();document.querySelector("#leaderboard-map + div button").focus()');
+ assert.equal(await evaluate('document.querySelectorAll("#leaderboard-map-list [role=option]").length'),50);
+ await press("Enter");await press("End");await press("Home");await press("ArrowDown");await press("Enter");
+ assert.equal(await evaluate('document.querySelector("#leaderboard-map").value'),"1");
+ await evaluate('document.querySelector("#leaderboard-map + div button").click()');
+ const opt=await rect("#leaderboard-map-list-2");
+ await cdpCall("Input.dispatchMouseEvent",{type:"mousePressed",x:opt.x,y:opt.y,button:"left",clickCount:1});
+ await cdpCall("Input.dispatchMouseEvent",{type:"mouseReleased",x:opt.x,y:opt.y,button:"left",clickCount:1});
+ assert.equal(await evaluate('document.querySelector("#leaderboard-map").value'),"2");
+ await evaluate('document.querySelector("[data-nav=home]").click();document.querySelector("#featured-play").click()');
+ await cdpCall("Emulation.setDeviceMetricsOverride",{width:360,height:260,deviceScaleFactor:1,mobile:false});await Bun.sleep(800);await key("ArrowUp","ArrowUp","rawKeyDown");for(let i=0;i<20;i++){await Bun.sleep(130);await key("ArrowUp","ArrowUp","rawKeyDown");}await key("KeyD","d","rawKeyDown");await Bun.sleep(350);
+ await key("KeyD","d","keyUp");await key("ArrowUp","ArrowUp","keyUp");
+ const speed=await evaluate('Number(document.querySelector("#speed").textContent)');
+ const time=await evaluate('document.querySelector("#time").textContent');
+ assert.ok(speed>10&&time!=="00:00.000",JSON.stringify({speed,time,state:await evaluate('({visibility:document.visibilityState,focus:document.activeElement?.id,menu:document.querySelector("#main-menu").hidden,status:document.querySelector("#message").textContent})')}));
+ ws.close();
+ console.log("OK (Chromium): both 50-track pickers, keyboard + pointer, touch spectator alignment and real driving input.",{speed,time});
+
  }finally{child.kill();await child.exited;}
 }
 const version=new Bun.CryptoHasher("sha256").update(new Uint8Array(await Bun.file("dist/sim.wasm").arrayBuffer())).digest("hex");
