@@ -56,3 +56,6 @@ Storage failures fall back to a recoverable localStorage journal or session memo
 
 ## GPU rendering and previews
 Native WebGPU vehicle instancing shares one static car mesh and updates a compact instance buffer per frame, with wheel rotation and steering in the vertex shader. Balanced/high graphics use 4x MSAA; low uses single sampling. Visible campaign cards request genuine offscreen 3D renders of the actual track geometry; route diagrams remain fallback. Five stadium color palettes vary by map. Hardware FPS, browser compatibility, shadows and visual acceptance remain unverified. No build/test execution.
+
+## Physics worker
+Live Rust/WASM stepping runs in a dedicated worker with fixed 120 Hz steps in bounded batches (up to 12, one outstanding batch). Packed transferable snapshots include every step for replay recording; stale replies are discarded by epoch after reset/map change/respawn. The main thread retains a separate non-stepping WASM instance for synchronous course metadata and custom layout validation. Pausing stops new steps; one already dispatched batch may complete. Slow workers drop excess wall time rather than create an unbounded queue. Worker bundle is included in the offline cache. No build/test or performance measurement.
