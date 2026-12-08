@@ -36,7 +36,7 @@ async function main(){
   const gamepad=navigator.getGamepads?.()[0];const axis=gamepad?.axes[0]??0;
   const gas=Math.max(Number(down("KeyW","ArrowUp")),gamepad?.buttons[7]?.value??0);
   const brake=Math.max(Number(down("KeyS","ArrowDown","Space")),gamepad?.buttons[6]?.value??0);
-  const steer=Math.max(-1,Math.min(1,Number(down("KeyD","ArrowRight"))-Number(down("KeyA","ArrowLeft"))+(Math.abs(axis)>.12?axis:0)));
+  const steer=Math.max(-1,Math.min(1,Number(down("KeyA","ArrowLeft"))-Number(down("KeyD","ArrowRight"))-(Math.abs(axis)>.12?axis:0)));
   if(!paused){acc+=Math.min(dt,.1);let steps=0;while(acc>=1/120&&steps<12){
    prev=curr;sim.step(gas,brake,steer);curr=snap();
    if(Math.hypot(curr[0]-prev[0],curr[1]-prev[1])>5){prev=curr.slice();renderer.resetCamera();}
