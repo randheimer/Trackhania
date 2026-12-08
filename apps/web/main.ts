@@ -67,15 +67,16 @@ async function main(){
  const menu=setupMenu(previews,{
   choose(i){choose(i);menu.setSelected(i);enableAudio();},
   resume(){if(inLobby)return;paused=false;held.clear();acc=0;enableAudio();},
-  editor(){el("#editor-open").click();},
+  editor(){if(network.connected()){network.close();inLobby=false;menu.setOnline("Nicht verbunden",[],false);el("#online-hud").hidden=true;}el("#editor-open").click();},
   settings(){settings.showModal();enableAudio();},
   leave(){inLobby=false;network.close();menu.setOnline("Nicht verbunden",[],false);el("#online-hud").hidden=true;},
   ready(){network.command({type:"ready",ready:!network.lobby().ready});},
   start(){network.command({type:"start"});},
+  returnLobby(){network.command({type:"lobby"});},
   setMap(i){network.command({type:"map",map:i});},
   join(room,name,mapIndex){
    enableAudio();network.connect(room,name,mapIndex,m=>{
-    if(m.type==="joined"){inLobby=true;paused=true;menu.showOnline();}
+    if(m.type==="joined"||m.type==="lobby"){inLobby=true;paused=true;held.clear();acc=0;menu.showOnline();}
     if(m.type==="start"&&typeof m.map==="number"){inLobby=false;choose(m.map);menu.setSelected(m.map);menu.markStarted();menu.hide();el("#online-hud").hidden=false;}
     if(m.type==="closed"){inLobby=false;paused=true;menu.showOnline();}
     menu.setOnline(m.message??(network.connected()?"Raum "+room:"Verbindung wird aufgebaut…"),network.names(),network.connected());menu.setLobby(network.lobby());
@@ -87,7 +88,7 @@ async function main(){
  el("#menu-open").addEventListener("click",()=>{held.clear();acc=0;paused=true;menu.show();});
  // Audio unlock is retried on actual user gestures (not just one global click).
  addEventListener("pointerdown",enableAudio);
- el("#restart").addEventListener("click",reset);
+ el("#restart").addEventListener("click",()=>{if(!inLobby)reset();});
  addEventListener("keydown",e=>{
   if(editor.open||settings.open||e.target instanceof HTMLSelectElement||e.target instanceof HTMLInputElement||(!controls.accepts(e.code)&&e.code!=="Escape"))return;
   if(menu.isOpen()){if(e.code==="Escape"&&!inLobby&&!e.repeat&&!el("#resume-tile").hidden){menu.hide();paused=false;held.clear();acc=0;enableAudio();e.preventDefault();}return;}e.preventDefault();held.add(e.code);if(e.repeat)return;

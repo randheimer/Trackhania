@@ -20,6 +20,7 @@ export const raceSocket={
    ws.data.name=name;ws.data.room=code;ws.data.ready=false;r.clients.add(ws);send(ws,{type:"joined",id:ws.data.id,map:r.map,room:code,host:r.host,running:r.running,peers:snapshot(r)});publish(r);return;
   }
   const room=rooms.get(ws.data.room);
+  if(room?.running&&m?.type==="lobby"&&room.host===ws.data.id){room.running=false;for(const p of room.clients){p.data.ready=false;p.data.pose=undefined;send(p,{type:"lobby",map:room.map,host:room.host,running:false,peers:[]});}publish(room);return;}
   if(room&&!room.running){
    if(m?.type==="ready"&&typeof m.ready==="boolean"){ws.data.ready=m.ready;publish(room);return;}
    if(m?.type==="map"&&room.host===ws.data.id&&Number.isInteger(m.map)&&m.map>=0&&m.map<25){room.map=m.map;for(const p of room.clients)p.data.ready=false;publish(room);return;}
