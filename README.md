@@ -13,17 +13,17 @@ set PORT=3001
 bun run dev
 ```
 
-Open http://localhost:3001 in a desktop browser with WebGPU support. Default port 3000 if PORT is unset. No account needed. Three licensed recording-derived engine loops are bundled and copied locally; no audio download is required. An offline synthesized fallback is explicitly labeled when recordings are missing. See [audio credits](assets/audio/CREDITS.md).
+Open http://localhost:3001 in a desktop browser with WebGPU support. Default port 3000 if PORT is unset. No account needed. Three licensed Ferrari recording-derived engine loops are bundled and copied locally; no audio download is required. An offline synthesized fallback is explicitly labeled when recordings are missing. See [audio credits](assets/audio/CREDITS.md).
 
 ## Current features
 
 - Full-screen tile menu, solo campaign and difficulty filters, 50 original point-to-point tracks, records, ghost runs, checkpoint splits, settings and race HUD.
 - Fixed 120 Hz Rust/WASM arcade simulation, surface grip, turbo, elevation profiles and basic ballistic jumps.
-- Directional swept checkpoint crossing, campaign guardrails with swept-disk contact approximation, wheel spin and front-wheel steering animation. No full chassis contact or suspension animation yet.
+- Directional swept checkpoint crossing, campaign guardrails with swept-disk contact approximation, wheel spin and front-wheel steering animation. Wheel suspension is animated from the road contact profile; full Rapier chassis contact remains open.
 - Original procedural formula car, stadium geometry, native WebGPU lighting, contact shadows, track minimaps.
 - Flat waypoint-based custom closed-circuit editor with undo, import/export and test drive.
-- Local bests, cosmetic replay data and preferences in versioned IndexedDB (legacy localStorage migration and fallback). Physics version 4 isolates incompatible previous records.
-- Casual private Bun WebSocket rooms for up to eight drivers, cosmetic interpolated peer vehicles on a shared track. No ranked server-authoritative gameplay, countdown or matchmaking yet.
+- Local bests, cosmetic replay data and preferences in versioned IndexedDB (legacy localStorage migration and fallback). Physics version 5 isolates incompatible previous records.
+- Casual private Bun WebSocket rooms for up to eight drivers, cosmetic interpolated peer vehicles on a shared track. Server-replayed inputs, synchronized rounds and persistent server-validated records; no authenticated accounts or public matchmaking yet.
 
 ## Multiplayer
 
