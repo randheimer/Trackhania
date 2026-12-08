@@ -1,4 +1,4 @@
-type Layer={source:AudioBufferSourceNode;gain:GainNode;center:number;peak:number};
+type Layer={source:AudioBufferSourceNode;gain:GainNode;center:number;rpm:number;peak:number};
 export function drivetrain(speed:number,gas:number){
  const limits=[0,68,106,146,190,235,285,340,440];
  let gear=1;while(gear<8&&speed>=limits[gear])gear++;
@@ -29,7 +29,7 @@ export class EngineAudio {
     const source=c.createBufferSource();source.buffer=buffer;source.loop=true;
     const gain=c.createGain();gain.gain.value=0;source.connect(gain).connect(filter);source.start();
     let peak=.02;for(let ch=0;ch<buffer.numberOfChannels;ch++){const samples=buffer.getChannelData(ch);for(let k=0;k<samples.length;k++)peak=Math.max(peak,Math.abs(samples[k]));}
-    this.layers.push({source,gain,center:[.16,.5,.85][i],peak});
+    this.layers.push({source,gain,center:[2977,6040,7252][i]/11800,rpm:[2977,6040,7252][i],peak});
    })).then(()=>{this.mode=this.layers.length?"recording":"fallback";});
   }
   await this.ctx.resume();await this.loading;
@@ -43,7 +43,7 @@ export class EngineAudio {
   if(this.fallback){this.fallback.source.playbackRate.setTargetAtTime(Math.max(.45,Math.min(7.5,rpm/1800)),t,.045);this.fallback.gain.gain.setTargetAtTime(this.layers.length?0:(.20+.50*gas+rev*.10),t,.06);}
   const weights=this.layers.map(l=>Math.max(0.015,1-Math.abs(rev-l.center)*2.1));const sum=weights.reduce((a,b)=>a+b,0)||1;
   this.layers.forEach((l,i)=>{
-   l.source.playbackRate.setTargetAtTime(Math.max(.68,Math.min(1.7,.98+(rev-l.center)*1.5+(boost?.08:0))),t,.055);
+   l.source.playbackRate.setTargetAtTime(Math.max(.45,Math.min(1.75,rpm/l.rpm)),t,.055);
    l.gain.gain.setTargetAtTime(weights[i]/sum*Math.min(12,.85/l.peak)*(.25+.68*gas)*shiftCut,t,.045);
   });
   this.filter.frequency.setTargetAtTime(650+rev*3700+gas*2400,t,.08);
