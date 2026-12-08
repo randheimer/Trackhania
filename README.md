@@ -13,7 +13,7 @@ set PORT=3001
 bun run dev
 ```
 
-Open http://localhost:3001 in a desktop browser with WebGPU support. Default port 3000 if PORT is unset. No account needed. The first build attempts to download the licensed recorded engine samples; subsequent builds reuse locally cached files. An offline synthesized fallback is explicitly labeled when recordings are missing. See [audio credits](assets/audio/CREDITS.md).
+Open http://localhost:3001 in a desktop browser with WebGPU support. Default port 3000 if PORT is unset. No account needed. Three licensed recording-derived engine loops are bundled and copied locally; no audio download is required. An offline synthesized fallback is explicitly labeled when recordings are missing. See [audio credits](assets/audio/CREDITS.md).
 
 ## Current features
 
@@ -31,7 +31,7 @@ All drivers need the same server. By default it listens only on 127.0.0.1. On a 
 
 ## Development status
 
-Code-only iteration requested by owner. CI is manual-only. No builds, tests, GPU profiling or gameplay verification performed for the latest changes. The initial local build was reported successful earlier, but that does not verify subsequent versions. Full Rapier3D vehicle contact, wallrides, loops, banked roads, professional Blender car assets, wheel suspension, dedicated race recordings, modular 3D editor, validated multiplayer, performance verification remains open. No deployment.
+Code-only iteration requested by owner. CI is manual-only. No builds, tests, GPU profiling or gameplay verification performed for the latest changes. The initial local build was reported successful earlier, but that does not verify subsequent versions. Full Rapier3D vehicle contact, wallrides, loops, banked roads, professional Blender car assets, wheel suspension, dedicated authentic racing-engine recordings, modular 3D editor, validated multiplayer, performance verification remains open. No deployment.
 
 ## Optional developer commands
 
@@ -74,3 +74,5 @@ Each persisted best also stores its bounded versioned binary input replay for la
 
 ## Stadium and render upgrade
 Five stadium layouts with distinct city, wooded, glacier, canyon and industrial silhouettes, colored seating, grandstand variation and track markings. Scenery is outside playable geometry. Balanced/high rendering adds a local directional 2048² shadow pass and 3x3 comparison filtering, low retains contact shadows, material response remains approximate (not a full PBR texture pipeline). Network protocol 3 uses 7-byte signed pose deltas when in range, full 12-byte keyframes at least once per second while transmitting, per-recipient baselines and bounded backpressure. No builds, tests, GPU acceptance or measured bandwidth.
+
+Bundled CC0 car-recording-derived engine loops (three pitch ranges), load-dependent gain/filtering and synthetic shift transients; these are not verified F1 recordings. No network dependency for engine audio. The recording asset integration is complete; higher-quality independent engine load recordings remain desirable.
