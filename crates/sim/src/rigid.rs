@@ -5,8 +5,8 @@ use rapier3d::prelude::*;
 use rapier3d::na::{Matrix3,Rotation3,Translation3,UnitQuaternion,Unit};
 const MASS:f32=720.;
 const CENTER:f32=0.50;
-const WHEELS:[(f32,f32,f32);4]=[(-.99,1.28,.35),(-.99,-1.34,.38),(.99,1.28,.35),(.99,-1.34,.38)];
-const REST:f32=.32;
+const WHEELS:[(f32,f32,f32);4]=[(-0.99,1.28,0.35),(-0.99,-1.34,0.38),(0.99,1.28,0.35),(0.99,-1.34,0.38)];
+const REST:f32=0.32;
 const ROAD_TAG:u128=10;
 const GRASS_TAG:u128=20;
 const RAIL_TAG:u128=30;
@@ -24,7 +24,7 @@ pub struct Route{pub map:u32,pub nodes:[Node;N],pub frames:[Frame;N],pub closed:
 fn smooth(t:f32)->f32{let t=t.clamp(0.,1.);t*t*(3.-2.*t)}
 impl Route{
  fn build(map:u32,nodes:[Node;N],closed:bool,looping:bool)->Self{
-  let frames=std::array::from_fn(|i|{
+  let frames:[Frame;N]=std::array::from_fn(|i|{
    let a=nodes[if closed{(i+N-1)%N}else{i.saturating_sub(1)}].p;
    let b=nodes[if closed{(i+1)%N}else{(i+1).min(N-1)}].p;
    let forward=(b-a).normalize();
@@ -39,7 +39,7 @@ impl Route{
  }
  pub fn campaign(map:u32)->Self{
   let p=course(map);
-  let mut nodes=std::array::from_fn(|i|Node{p:point![p[i].x,height(map,i as f32),p[i].z],bank:0.,surface:surface(map,i),gap:gap(map,i),rail:rail(map,i)});
+  let mut nodes:[Node;N]=std::array::from_fn(|i|Node{p:point![p[i].x,height(map,i as f32),p[i].z],bank:0.,surface:surface(map,i),gap:gap(map,i),rail:rail(map,i)});
   // Three authored advanced courses replace the corresponding final-series profiles.
   // A laterally offset full loop keeps entry and exit physically separated.
   if map==49{
@@ -47,7 +47,7 @@ impl Route{
    for i in 0..N{
     let (x,y,z)=if i<=20{(-35.,0.,-180.+i as f32*6.25)}
     else if i<=47{let t=(i-20) as f32/27.;let a=t*std::f32::consts::TAU;(-35.+shift*smooth(t),radius*(1.-a.cos()),-55.+radius*a.sin())}
-    else{let t=(i-47) as f32/80.;(-6.+70.*smooth((t-.35)/.65),0.,-55.+225.*t)};
+    else{let t=(i-47) as f32/80.;(-6.+70.*smooth((t-0.35)/0.65),0.,-55.+225.*t)};
     nodes[i]=Node{p:point![x,y,z],bank:0.,surface:if (5..18).contains(&i){3}else{0},gap:false,rail:i>=2&&i<125};
    }
    return Self::build(map,nodes,false,true)
@@ -57,9 +57,9 @@ impl Route{
     let t=i as f32/(N-1) as f32;
     // Large radius constant-curvature turn; transitions ramp smoothly into banking.
     let a=-1.05+2.10*t;let radius=128.;
-    let angle=if map==47{1.40}else{.70};
-    let bank=angle*smooth((t-.15)/.20)*smooth((.86-t)/.20);
-    nodes[i]=Node{p:point![radius*(1.-a.cos())-42.,if map==47{13.*smooth((t-.10)/.20)*smooth((.90-t)/.20)}else{0.},radius*a.sin()],bank:-bank,surface:if i<15{3}else{0},gap:false,rail:i>=2&&i<125};
+    let angle=if map==47{1.40}else{0.70};
+    let bank=angle*smooth((t-0.15)/0.20)*smooth((0.86-t)/0.20);
+    nodes[i]=Node{p:point![radius*(1.-a.cos())-42.,if map==47{13.*smooth((t-0.10)/0.20)*smooth((0.90-t)/0.20)}else{0.},radius*a.sin()],bank:-bank,surface:if i<15{3}else{0},gap:false,rail:i>=2&&i<125};
    }
   }
   Self::build(map,nodes,false,false)
@@ -73,14 +73,14 @@ impl Route{
  fn nearest(&self,p:Point<Real>)->(f32,f32){
   let mut best=f32::INFINITY;let mut pos=0.;
   for i in 0..if self.closed{N}else{N-1}{
-   let a=self.nodes[i].p;let d=self.nodes[(i+1)%N].p-a;let t=((p-a).dot(&d)/d.norm_squared().max(.000001)).clamp(0.,1.);
+   let a=self.nodes[i].p;let d=self.nodes[(i+1)%N].p-a;let t=((p-a).dot(&d)/d.norm_squared().max(0.000001)).clamp(0.,1.);
    let q=(p-(a+d*t)).norm_squared();if q<best{best=q;pos=i as f32+t;}
   }(pos,best.sqrt())
  }
  fn gate(&self,checkpoint:usize)->usize{if self.closed{checkpoint*32%N}else if checkpoint==4{N-1}else{GATES[checkpoint]}}
  fn crossed(&self,gate:usize,old:Point<Real>,new:Point<Real>)->bool{
   let p=self.nodes[gate].p;let f=self.frames[gate];let a=(old-p).dot(&f.forward);let b=(new-p).dot(&f.forward);
-  if a>0.||b<0.||b-a<.000001{return false}
+  if a>0.||b<0.||b-a<0.000001{return false}
   let hit=old+(new-old)*(-a/(b-a));let d=hit-p;
   d.dot(&f.right).abs()<=WIDTH&&d.dot(&f.up).abs()<=3.0
  }
@@ -89,7 +89,7 @@ impl Route{
 struct Triangles{vertices:Vec<Point<Real>>,indices:Vec<[u32;3]>}
 impl Triangles{
  fn quad(&mut self,a:Point<Real>,b:Point<Real>,c:Point<Real>,d:Point<Real>){let n=self.vertices.len() as u32;self.vertices.extend([a,b,c,d]);self.indices.extend([[n,n+1,n+2],[n,n+2,n+3]]);}
- fn insert(self,colliders:&mut ColliderSet,tag:u128,friction:f32){if !self.indices.is_empty(){colliders.insert(ColliderBuilder::trimesh(self.vertices,self.indices).friction(friction).restitution(.03).user_data(tag).build());}}
+ fn insert(self,colliders:&mut ColliderSet,tag:u128,friction:f32){if !self.indices.is_empty(){colliders.insert(ColliderBuilder::trimesh(self.vertices,self.indices).friction(friction).restitution(0.03).user_data(tag).build());}}
 }
 struct World{
  pipeline:PhysicsPipeline,islands:IslandManager,broad:BroadPhaseMultiSap,narrow:NarrowPhase,
@@ -103,18 +103,18 @@ impl World{
    let j=(i+1)%N;if route.nodes[i].gap{continue}
    meshes[route.nodes[i].surface.min(3) as usize].quad(route.edge(i,-8.,0.),route.edge(j,-8.,0.),route.edge(j,8.,0.),route.edge(i,8.,0.));
    if route.nodes[i].rail{for s in [-1.,1.]{
-    let a=route.edge(i,s*8.65,.40);let b=route.edge(j,s*8.65,.40);let c=route.edge(j,s*8.65,.88);let d=route.edge(i,s*8.65,.88);
-    rails.quad(a,b,c,d);rails.quad(route.edge(i,s*8.88,.40),route.edge(i,s*8.88,.88),route.edge(j,s*8.88,.88),route.edge(j,s*8.88,.40));rails.quad(d,c,route.edge(j,s*8.88,.88),route.edge(i,s*8.88,.88));
+    let a=route.edge(i,s*8.65,0.40);let b=route.edge(j,s*8.65,0.40);let c=route.edge(j,s*8.65,0.88);let d=route.edge(i,s*8.65,0.88);
+    rails.quad(a,b,c,d);rails.quad(route.edge(i,s*8.88,0.40),route.edge(i,s*8.88,0.88),route.edge(j,s*8.88,0.88),route.edge(j,s*8.88,0.40));rails.quad(d,c,route.edge(j,s*8.88,0.88),route.edge(i,s*8.88,0.88));
    }}
   }
   if !route.closed{let i=N-1;let a=route.edge(i,-8.,0.);let b=route.edge(i,8.,0.);let d=route.frames[i].forward*12.;meshes[0].quad(a,a+d,b+d,b);}
-  for (i,m) in meshes.into_iter().enumerate(){m.insert(&mut colliders,ROAD_TAG+i as u128,[.95,.68,.18,1.0][i]);}
-  rails.insert(&mut colliders,RAIL_TAG,.35);
-  colliders.insert(ColliderBuilder::cuboid(310.,.20,310.).translation(vector![0.,-.35,0.]).friction(.55).user_data(GRASS_TAG).build());
-  let f=route.frames[0];let p=route.nodes[0].p+f.up*(CENTER+.07);
-  let body=bodies.insert(RigidBodyBuilder::dynamic().position(Isometry::from_parts(Translation3::from(p.coords),f.rotation())).ccd_enabled(true).can_sleep(false).linear_damping(.035).angular_damping(.8).build());
+  for (i,m) in meshes.into_iter().enumerate(){m.insert(&mut colliders,ROAD_TAG+i as u128,[0.95,0.68,0.18,1.0][i]);}
+  rails.insert(&mut colliders,RAIL_TAG,0.35);
+  colliders.insert(ColliderBuilder::cuboid(310.,0.20,310.).translation(vector![0.,-0.35,0.]).friction(0.55).user_data(GRASS_TAG).build());
+  let f=route.frames[0];let p=route.nodes[0].p+f.up*(CENTER+0.07);
+  let body=bodies.insert(RigidBodyBuilder::dynamic().position(Isometry::from_parts(Translation3::from(p.coords),f.rotation())).ccd_enabled(true).can_sleep(false).linear_damping(0.035).angular_damping(0.8).build());
   // Compact chassis collider, lower than wheel hubs and inside the visible body.
-  colliders.insert_with_parent(ColliderBuilder::cuboid(.69,.16,1.72).mass(MASS).friction(.38).restitution(.05).build(),body,&mut bodies);
+  colliders.insert_with_parent(ColliderBuilder::cuboid(0.69,0.16,1.72).mass(MASS).friction(0.38).restitution(0.05).build(),body,&mut bodies);
   let mut query=QueryPipeline::new();query.update(&colliders);
   let mut params=IntegrationParameters::default();params.dt=DT;params.max_ccd_substeps=4;
   Self{pipeline:PhysicsPipeline::new(),islands:IslandManager::new(),broad:BroadPhaseMultiSap::new(),narrow:NarrowPhase::new(),bodies,colliders,impulse:ImpulseJointSet::new(),multibody:MultibodyJointSet::new(),ccd:CCDSolver::new(),query,params,body}
@@ -130,7 +130,7 @@ impl Race{
  fn origin(&self)->Point<Real>{self.body().position()*point![0.,-CENTER,0.]}
  pub fn respawn(&mut self){
   if self.finished{return}
-  let i=self.route.gate(self.checkpoint.min(3));let f=self.route.frames[i];let p=self.route.nodes[i].p+f.up*(CENTER+.12)-f.forward*1.0;
+  let i=self.route.gate(self.checkpoint.min(3));let f=self.route.frames[i];let p=self.route.nodes[i].p+f.up*(CENTER+0.12)-f.forward*1.0;
   let b=&mut self.world.bodies[self.world.body];b.set_position(Isometry::from_parts(Translation3::from(p.coords),f.rotation()),true);b.set_linvel(vector![0.,0.,0.],true);b.set_angvel(vector![0.,0.,0.],true);b.reset_forces(true);b.reset_torques(true);
   self.progress=i as f32;self.surface=self.route.nodes[i].surface;self.steer=0.;self.boost=0;self.impact=0.;self.suspension=[0.;4];self.airborne=false;self.offroad=false;
  }
@@ -140,18 +140,18 @@ impl Race{
   let old=self.origin();let pos=*self.body().position();let velocity=*self.body().linvel();let speed=velocity.norm();
   let up=pos.rotation*vector![0.,1.,0.];let forward=pos.rotation*vector![0.,0.,1.];
   self.steer+=(steer-self.steer)*(DT*14.).min(1.);self.impact=(self.impact-12.*DT).max(0.);
-  let steer_angle=self.steer*.52/(1.+speed*.014);
+  let steer_angle=self.steer*0.52/(1.+speed*0.014);
   let mut contacts=0;let mut road_contacts=0;let mut normal_sum=vector![0.,0.,0.];let mut forces=Vec::with_capacity(4);
   self.surface=4;
   for (i,(x,z,radius)) in WHEELS.iter().copied().enumerate(){
-   let attach=pos*point![x,.14,z];let ray=Ray::new(attach,-up);
-   let hit=self.world.query.cast_ray_and_get_normal(&self.world.bodies,&self.world.colliders,&ray,REST+radius+.24,true,QueryFilter::default().exclude_rigid_body(self.world.body));
-   let mut target=-.12;
+   let attach=pos*point![x,0.14,z];let ray=Ray::new(attach,-up);
+   let hit=self.world.query.cast_ray_and_get_normal(&self.world.bodies,&self.world.colliders,&ray,REST+radius+0.24,true,QueryFilter::default().exclude_rigid_body(self.world.body));
+   let mut target=-0.12;
    if let Some((handle,hit))=hit{
     let tag=self.world.colliders[handle].user_data;
     let n=hit.normal;let toi=hit.time_of_impact;
-    if n.dot(&up)>.12&&tag!=RAIL_TAG{
-     let compression=REST-(toi-radius);target=compression.clamp(-.12,.15);
+    if n.dot(&up)>0.12&&tag!=RAIL_TAG{
+     let compression=REST-(toi-radius);target=compression.clamp(-0.12,0.15);
      let at=ray.point_at(toi);let v=self.body().velocity_at_point(&at);
      let load=(compression*42000.-v.dot(&n)*5200.).clamp(0.,22000.);
      if load>0.{
@@ -159,11 +159,11 @@ impl Race{
       let s=if (ROAD_TAG..ROAD_TAG+4).contains(&tag){road_contacts+=1;(tag-ROAD_TAG) as u32}else{4};
       if self.surface==4||s==3{self.surface=s;}
       let wheel_forward=if z>0.{UnitQuaternion::from_axis_angle(&Unit::new_normalize(up),steer_angle)*forward}else{forward};
-      let tangent=wheel_forward-n*wheel_forward.dot(&n);let t=tangent.try_normalize(.0001).unwrap_or(forward);let lateral=n.cross(&t).normalize();
+      let tangent=wheel_forward-n*wheel_forward.dot(&n);let t=tangent.try_normalize(0.0001).unwrap_or(forward);let lateral=n.cross(&t).normalize();
       let vf=v.dot(&t);let vl=v.dot(&lateral);
-      let mu=[1.65,1.05,.32,1.85,.70][s as usize];
+      let mu=[1.65,1.05,0.32,1.85,0.70][s as usize];
       let engine=gas*if z<0.{if self.boost>0||s==3{10000.}else{6500.}}else{0.};
-      let brake_force=if vf.abs()>.4{-vf.signum()*brake*6500.}else{-vf*brake*6500.};
+      let brake_force=if vf.abs()>0.4{-vf.signum()*brake*6500.}else{-vf*brake*6500.};
       let mut tire=t*(engine+brake_force-vf*24.)+lateral*(-vl*MASS*3.0);
       let cap=load*mu;if tire.norm_squared()>cap*cap{tire=tire.normalize()*cap;}
       forces.push((n*load+tire,at));
@@ -177,17 +177,17 @@ impl Race{
   {
    let b=&mut self.world.bodies[self.world.body];b.reset_forces(true);b.reset_torques(true);
    for (force,point) in forces{b.add_force_at_point(force,point,true);}
-   let drag=velocity*(.8+speed*.45);b.add_force(-drag,true);
+   let drag=velocity*(0.8+speed*0.45);b.add_force(-drag,true);
    if contacts>0{
     // Arcade aerodynamic grip acts through the chassis only when tires are in contact.
     // No attraction to a centerline and no snapping the car to the track.
     b.add_force(-up*(500.+2.5*speed*speed).min(18000.),true);
-    if let Some(n)=normal_sum.try_normalize(.001){b.add_torque(up.cross(&n)*3600.,true);}
+    if let Some(n)=normal_sum.try_normalize(0.001){b.add_torque(up.cross(&n)*3600.,true);}
    }
   }
   self.world.step();
   let new=self.origin();let actual=*self.body().linvel();let (p,d)=self.route.nearest(new);self.progress=p;
-  self.impact=self.impact.max((velocity.norm()-actual.norm()).max(0.)/DT*.07);
+  self.impact=self.impact.max((velocity.norm()-actual.norm()).max(0.)/DT*0.07);
   if !new.coords.iter().all(|v|v.is_finite())||d>42.||new.y< -6.||actual.norm()>180.{self.respawn();return;}
   if self.started&&self.route.crossed(self.route.gate(self.checkpoint+1),old,new){
    self.checkpoint+=1;if self.checkpoint==4{self.finished=true;}

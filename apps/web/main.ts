@@ -1,9 +1,9 @@
 import {quantize} from "../../packages/protocol/input";
 import {storage,initStorage} from "./storage";
 import {makeRenderer} from "./renderer";
-import type {Vec} from "./math";
+import {mixQuat,type Vec,type Quat,type RoadFrame} from "./math";
 import {tracks,medalFor,CUSTOM} from "./tracks";
-import {Recorder,loadRecord,saveRecord,poseAt} from "./replay";
+import {Recorder,loadRecord,saveRecord,poseAt,poseQuat,type Pose} from "./replay";
 import {setupEditor,customId} from "./editor";
 import {EngineAudio,drivetrain} from "./audio";
 import {Minimap} from "./minimap";
@@ -13,7 +13,7 @@ import {Controls} from "./controls";
 import {setupLiveries} from "./liveries";
 import {Playback} from "./playback";
 import {Physics} from "./physics";
-type Sim={reset():void;respawn():void;step(g:number,b:number,s:number):void;state(i:number):number;track_x(i:number):number;track_z(i:number):number;track_y(i:number):number;track_gap(i:number):number;track_rail(i:number):number;select_track(i:number):void;track_surface(i:number):number;custom_point(i:number,x:number,z:number):number;custom_commit():number};
+type Sim={reset():void;respawn():void;step(g:number,b:number,s:number):void;state(i:number):number;track_x(i:number):number;track_z(i:number):number;track_y(i:number):number;track_axis(i:number,c:number):number;track_gap(i:number):number;track_rail(i:number):number;select_track(i:number):void;track_surface(i:number):number;custom_point(i:number,x:number,z:number):number;custom_commit():number};
 const el=(s:string)=>document.querySelector<HTMLElement>(s)!;
 const text=(node:HTMLElement,value:string)=>{if(node.textContent!==value)node.textContent=value;};
 const message=el("#message"),speedEl=el("#speed"),timeEl=el("#time"),cpEl=el("#cp"),bestEl=el("#best");
@@ -27,19 +27,20 @@ async function main(){
  const {instance}=await WebAssembly.instantiate(wasmBytes);
  const sim=instance.exports as unknown as Sim;
  const physics=new Physics();await physics.init();
- const initial=()=>Array.from({length:21},(_,i)=>sim.state(i));
+ const initial=()=>Array.from({length:25},(_,i)=>sim.state(i));
  let map=0;let recordKey:number|string=0;const select=document.querySelector<HTMLSelectElement>("#track")!;
  let group:HTMLOptGroupElement|undefined;
  tracks.forEach((t,i)=>{if(!group||group.label!==t.group){group=document.createElement("optgroup");group.label=t.group;select.append(group);}group.append(new Option(String(i+1).padStart(2,"0")+" / "+t.name,i.toString()));});
  const points=():Vec[]=>Array.from({length:128},(_,i)=>[sim.track_x(i),sim.track_y(i),sim.track_z(i)]);
+ const frames=():RoadFrame[]=>Array.from({length:128},(_,i)=>({right:[sim.track_axis(i,0),sim.track_axis(i,1),sim.track_axis(i,2)],up:[sim.track_axis(i,3),sim.track_axis(i,4),sim.track_axis(i,5)]}));
  const surfaces=()=>Array.from({length:128},(_,i)=>sim.track_surface(i));
  const gaps=()=>Array.from({length:128},(_,i)=>sim.track_gap(i)>0);
  const rails=()=>Array.from({length:128},(_,i)=>sim.track_rail(i)>0);
- const previews=tracks.map((_,i)=>{sim.select_track(i);return {points:points(),gaps:gaps(),surfaces:surfaces(),rails:rails()};});sim.select_track(0);
- const renderer=await makeRenderer(document.querySelector<HTMLCanvasElement>("#game")!,points(),surfaces(),gaps(),false,rails());
+ const previews=tracks.map((_,i)=>{sim.select_track(i);return {points:points(),gaps:gaps(),surfaces:surfaces(),rails:rails(),frames:frames()};});sim.select_track(0);
+ const renderer=await makeRenderer(document.querySelector<HTMLCanvasElement>("#game")!,points(),surfaces(),gaps(),false,rails(),frames());
  const minimap=new Minimap(document.querySelector<HTMLCanvasElement>("#minimap")!);minimap.setTrack(points(),gaps(),false);
  const trackInfo=el("#track-info"),nextButton=el("#next-track");
- const refreshTrack=()=>{el("#race-title").textContent=map===CUSTOM?"EIGENE STRECKE":tracks[map].name.toUpperCase();trackInfo.textContent=map===CUSTOM?"Eigene Strecke · Rundkurs":tracks[map].difficulty;renderer.setTrack(points(),surfaces(),gaps(),map===CUSTOM,rails(),map===CUSTOM?0:map);minimap.setTrack(points(),gaps(),map===CUSTOM);};
+ const refreshTrack=()=>{el("#race-title").textContent=map===CUSTOM?"EIGENE STRECKE":tracks[map].name.toUpperCase();trackInfo.textContent=map===CUSTOM?"Eigene Strecke · Rundkurs":tracks[map].difficulty;renderer.setTrack(points(),surfaces(),gaps(),map===CUSTOM,rails(),map===CUSTOM?0:map,frames());minimap.setTrack(points(),gaps(),map===CUSTOM);};
  trackInfo.textContent=tracks[0].difficulty;
  const ghostToggle=document.querySelector<HTMLInputElement>("#ghost")!;
  const medalEl=el("#medal"),surfaceEl=el("#surface");
@@ -47,10 +48,11 @@ async function main(){
  let record=loadRecord(recordKey),recorder=new Recorder(),raceGhost=record;
  const updateBest=()=>{bestEl.textContent=record?fmt(record.ticks):"–";medalEl.textContent=map===CUSTOM?"–":medalFor(map,record?.ticks??0);};
  updateBest();
- const snap=()=>[physics.state(0),physics.state(1),physics.state(2),physics.state(3),physics.state(10),physics.state(11)];
+ const snap=()=>[physics.state(0),physics.state(1),physics.state(2),physics.state(3),physics.state(10),physics.state(11),physics.state(21),physics.state(22),physics.state(23),physics.state(24)];
+ const pose=(a:number[]):Pose=>[a[0],a[1],a[2],a[4],a[5],a[6],a[7],a[8],a[9]];
  let prev=snap(),curr=prev.slice();let splits:number[]=[];let lastCP=0;let splitUntil=0;
  const sync=()=>{acc=0;prev=snap();curr=prev.slice();renderer.resetCamera();};
- const begin=()=>{paused=false;recorded=false;held.clear();sync();recorder=new Recorder();recorder.add(0,curr[0],curr[1],curr[2],curr[4],curr[5],true);raceGhost=record;splits=[];lastCP=0;splitUntil=0;el("#split").textContent="";};
+ const begin=()=>{paused=false;recorded=false;held.clear();sync();recorder=new Recorder();recorder.add(0,pose(curr),true);raceGhost=record;splits=[];lastCP=0;splitUntil=0;el("#split").textContent="";};
  const reset=()=>{sim.reset();physics.reset(initial());begin();};
  begin();
  const choose=(next:number)=>{if(next<0||next>=tracks.length)return;map=next;select.value=String(map);recordKey=map;sim.select_track(map);physics.select(map,initial());refreshTrack();record=loadRecord(recordKey);updateBest();begin();select.blur();};
@@ -77,7 +79,7 @@ async function main(){
  const network=new Network(version);let inLobby=false;let raceStart=0,raceEnd=0,onlineFinished=false,spectating=false;
  const playback=new Playback(()=>{paused=true;held.clear();acc=0;menu.showRecords();},()=>renderer.resetCamera());
  const menu=setupMenu(previews,{
-  preview(i){const p=previews[i];return renderer.renderPreview(i,p.points,p.surfaces,p.gaps,p.rails);},
+  preview(i){const p=previews[i];return renderer.renderPreview(i,p.points,p.surfaces,p.gaps,p.rails,p.frames);},
   watch(i){choose(i);menu.setSelected(i);paused=true;if(record)playback.start(record);},
   choose(i){choose(i);menu.setSelected(i);enableAudio();},
   resume(){if(inLobby)return;paused=false;held.clear();acc=0;enableAudio();},
@@ -123,23 +125,23 @@ async function main(){
  function frame(now:number){
   const dt=Math.max(0,(now-last)/1000);last=now;
   if(dt>.25){acc=0;held.clear();}
-  if(playback.active()){const r=playback.frame(dt);if(r){const [x,z,yaw,y,pitch]=r.pose;renderer.draw(x,z,yaw,r.kmh,Math.min(dt,.1),r.mode===1,undefined,y,pitch,[],0,0,r.mode===2);audio.update(0,0,0,false,false,false);}requestAnimationFrame(frame);return;}
+  if(playback.active()){const r=playback.frame(dt);if(r){const [x,z,yaw,y,pitch]=r.pose;renderer.draw(x,z,yaw,r.kmh,Math.min(dt,.1),r.mode===1,undefined,y,pitch,[],0,0,r.mode===2,[0,0,0,0],poseQuat(r.pose));audio.update(0,0,0,false,false,false);}requestAnimationFrame(frame);return;}
   const {gas,brake,steer}=controls.input(held,navigator.getGamepads?.()[0]);
   const until=raceStart?raceStart-network.serverTime():0;
   const raceExpired=!!raceEnd&&network.serverTime()>=raceEnd;
   const active=!spectating&&!inLobby&&!menu.isOpen()&&!paused&&!editor.open&&!settings.open&&until<=0&&!raceExpired&&(!raceStart||network.canInput());
   physics.drain(()=>{
    prev=curr;curr=snap();
-   if(physics.state(4)>0&&!recorded)recorder.add(physics.state(4),curr[0],curr[1],curr[2],curr[4],curr[5],physics.state(6)>0);
+   if(physics.state(4)>0&&!recorded)recorder.add(physics.state(4),pose(curr),physics.state(6)>0);
    if(Math.hypot(curr[0]-prev[0],curr[1]-prev[1])>5){prev=curr.slice();renderer.resetCamera();}
   });
   // Command replies (reset/respawn) can change position without a step packet.
   const latest=snap();if(latest.some((v,i)=>v!==curr[i])){prev=latest.slice();curr=latest;renderer.resetCamera();}
   if(active){acc=Math.min(.1,acc+Math.min(dt,.1));const n=Math.min(12,Math.floor(acc*120));const q=raceStart?quantize(gas,brake,steer):{gas,brake,steer};if(physics.advance(n,q.gas,q.brake,q.steer)){if(raceStart)network.input(n,q.gas,q.brake,q.steer);acc-=n/120;}}else acc=0;
   const alpha=!active?1:Math.min(1,acc*120);
-  if(spectating&&!menu.isOpen()){const p=network.otherPoses(now);if(p.length){const [x,z,yaw,y,pitch]=p[0];renderer.draw(x,z,yaw,0,Math.min(dt,.1),close,undefined,y,pitch,p.slice(1),0,0,true);minimap.draw(x,z);}else renderer.draw(curr[0],curr[1],curr[2],0,Math.min(dt,.1),false,undefined,curr[4],curr[5],[],0,0,true);message.textContent="Zuschauer · ESC Menü";audio.update(0,0,0,false,false,false);requestAnimationFrame(frame);return;}
+  if(spectating&&!menu.isOpen()){const p=network.otherPoses(now);if(p.length){const [x,z,yaw,y,pitch]=p[0];renderer.draw(x,z,yaw,0,Math.min(dt,.1),close,undefined,y,pitch,p.slice(1),0,0,true,[0,0,0,0],poseQuat(p[0]));minimap.draw(x,z);}else renderer.draw(curr[0],curr[1],curr[2],0,Math.min(dt,.1),false,undefined,curr[4],curr[5],[],0,0,true,[0,0,0,0],poseQuat(pose(curr)));message.textContent="Zuschauer · ESC Menü";audio.update(0,0,0,false,false,false);requestAnimationFrame(frame);return;}
   const yawDelta=Math.atan2(Math.sin(curr[2]-prev[2]),Math.cos(curr[2]-prev[2]));
-  renderer.draw(prev[0]+(curr[0]-prev[0])*alpha,prev[1]+(curr[1]-prev[1])*alpha,prev[2]+yawDelta*alpha,curr[3],Math.min(dt,.1),close,ghostToggle.checked?poseAt(raceGhost,Math.max(0,physics.state(4)-1+alpha)):undefined,prev[4]+(curr[4]-prev[4])*alpha,prev[5]+(curr[5]-prev[5])*alpha,network.otherPoses(now),physics.state(14),!paused&&!menu.isOpen()&&!editor.open&&!settings.open&&!physics.state(6)?physics.state(16)*Math.min(dt,.1):0,false,[physics.state(17),physics.state(18),physics.state(19),physics.state(20)]);
+  renderer.draw(prev[0]+(curr[0]-prev[0])*alpha,prev[1]+(curr[1]-prev[1])*alpha,prev[2]+yawDelta*alpha,curr[3],Math.min(dt,.1),close,ghostToggle.checked?poseAt(raceGhost,Math.max(0,physics.state(4)-1+alpha)):undefined,prev[4]+(curr[4]-prev[4])*alpha,prev[5]+(curr[5]-prev[5])*alpha,network.otherPoses(now),physics.state(14),!paused&&!menu.isOpen()&&!editor.open&&!settings.open&&!physics.state(6)?physics.state(16)*Math.min(dt,.1):0,false,[physics.state(17),physics.state(18),physics.state(19),physics.state(20)],mixQuat(prev.slice(6,10) as Quat,curr.slice(6,10) as Quat,alpha));
 
   minimap.draw(curr[0],curr[1]);
   const ticks=physics.state(4),cp=physics.state(5),finished=physics.state(6)>0;

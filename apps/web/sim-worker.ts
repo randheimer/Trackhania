@@ -7,13 +7,13 @@ async function init(){
  const response=await fetch("/sim.wasm");if(!response.ok)throw Error("WASM unavailable");
  const {instance}=await WebAssembly.instantiate(await response.arrayBuffer());const sim=instance.exports as unknown as Sim;
  let epoch=0;
- const snapshot=(out:Float32Array,offset:number)=>{for(let i=0;i<21;i++)out[offset+i]=sim.state(i);};
- const reply=(kind:string,n:number)=>{const a=new Float32Array(n*21);snapshot(a,0);scope.postMessage({kind,epoch,data:a},[a.buffer]);};
+ const snapshot=(out:Float32Array,offset:number)=>{for(let i=0;i<25;i++)out[offset+i]=sim.state(i);};
+ const reply=(kind:string,n:number)=>{const a=new Float32Array(n*25);snapshot(a,0);scope.postMessage({kind,epoch,data:a},[a.buffer]);};
  scope.onmessage=e=>{const m=e.data;try{
   if(m.kind==="step"){
    if(m.epoch!==epoch)return;
-   const n=Math.max(1,Math.min(12,Math.floor(m.count))),a=new Float32Array(n*21);
-   for(let i=0;i<n;i++){sim.step(m.gas,m.brake,m.steer);snapshot(a,i*21);}
+   const n=Math.max(1,Math.min(12,Math.floor(m.count))),a=new Float32Array(n*25);
+   for(let i=0;i<n;i++){sim.step(m.gas,m.brake,m.steer);snapshot(a,i*25);}
    scope.postMessage({kind:"steps",epoch,data:a},[a.buffer]);return;
   }
   epoch=m.epoch;
