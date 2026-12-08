@@ -34,14 +34,14 @@ async function main(){
  const updateBest=()=>{bestEl.textContent=record?fmt(record.ticks):"–";medalEl.textContent=map===CUSTOM?"–":medalFor(map,record?.ticks??0);};
  updateBest();
  const snap=()=>[sim.state(0),sim.state(1),sim.state(2),sim.state(3),sim.state(10),sim.state(11)];
- let prev=snap(),curr=prev.slice();
+ let prev=snap(),curr=prev.slice();let splits:number[]=[];let lastCP=0;let splitUntil=0;
  const sync=()=>{acc=0;prev=snap();curr=prev.slice();renderer.resetCamera();};
- const begin=()=>{paused=false;recorded=false;held.clear();sync();recorder=new Recorder();recorder.add(0,curr[0],curr[1],curr[2],curr[4],curr[5],true);raceGhost=record;};
+ const begin=()=>{paused=false;recorded=false;held.clear();sync();recorder=new Recorder();recorder.add(0,curr[0],curr[1],curr[2],curr[4],curr[5],true);raceGhost=record;splits=[];lastCP=0;splitUntil=0;el("#split").textContent="";};
  const reset=()=>{sim.reset();begin();};
  begin();
  const choose=(next:number)=>{if(next<0||next>=tracks.length)return;map=next;select.value=String(map);recordKey=map;sim.select_track(map);refreshTrack();record=loadRecord(recordKey);updateBest();begin();select.blur();};
  select.addEventListener("change",()=>{const next=Number(select.value);if(next===CUSTOM){editor.showModal();select.value=String(map);return;}choose(next);});
- nextButton.addEventListener("click",()=>choose(map+1));
+ nextButton.addEventListener("click",()=>{if(!network.connected()){choose(map+1);menu.setSelected(map);}});
  const editor=setupEditor(p=>{network.close();
   p.forEach((v,i)=>{if(!sim.custom_point(i,v[0],v[2]))throw Error("Ungültige Streckenkoordinate.");});
   if(!sim.custom_commit())throw Error("Streckenabschnitte ungültig.");
@@ -88,7 +88,7 @@ async function main(){
   if(e.code==="Escape"){paused=true;held.clear();acc=0;menu.show();}
  });
  addEventListener("keyup",e=>held.delete(e.code));
- const pause=()=>{held.clear();paused=true;acc=0;};
+ const pause=()=>{held.clear();paused=true;acc=0;if(!menu.isOpen()&&!editor.open&&!settings.open)menu.show();};
  for(const dialog of [editor,settings]){dialog.addEventListener("close",()=>{held.clear();acc=0;last=performance.now();});}
  el("#editor-open").addEventListener("click",()=>{held.clear();acc=0;});
  addEventListener("blur",pause);document.addEventListener("visibilitychange",()=>{if(document.hidden)pause();});
@@ -108,14 +108,16 @@ async function main(){
   }}
   const alpha=paused||editor.open||settings.open?1:Math.min(1,acc*120);
   const yawDelta=Math.atan2(Math.sin(curr[2]-prev[2]),Math.cos(curr[2]-prev[2]));
-  renderer.draw(prev[0]+(curr[0]-prev[0])*alpha,prev[1]+(curr[1]-prev[1])*alpha,prev[2]+yawDelta*alpha,curr[3],Math.min(dt,.1),close,ghostToggle.checked?poseAt(raceGhost,Math.max(0,sim.state(4)-1+alpha)):undefined,prev[4]+(curr[4]-prev[4])*alpha,prev[5]+(curr[5]-prev[5])*alpha,network.otherPoses());
+  renderer.draw(prev[0]+(curr[0]-prev[0])*alpha,prev[1]+(curr[1]-prev[1])*alpha,prev[2]+yawDelta*alpha,curr[3],Math.min(dt,.1),close,ghostToggle.checked?poseAt(raceGhost,Math.max(0,sim.state(4)-1+alpha)):undefined,prev[4]+(curr[4]-prev[4])*alpha,prev[5]+(curr[5]-prev[5])*alpha,network.otherPoses(now));
   if(!menu.isOpen()&&network.connected())network.send([curr[0],curr[1],curr[2],curr[4],curr[5]]);
   minimap.draw(curr[0],curr[1]);
   const ticks=sim.state(4),cp=sim.state(5),finished=sim.state(6)>0;
-  nextButton.hidden=!(finished&&map!==CUSTOM&&map<tracks.length-1);
+  nextButton.hidden=!(finished&&!network.connected()&&map!==CUSTOM&&map<tracks.length-1);
+  if(cp>lastCP){for(let i=lastCP;i<Math.min(cp,4);i++)splits[i]=ticks;lastCP=cp;const ref=raceGhost?.splits?.[cp-1];const split=el("#split");if(typeof ref==="number"){const d=(ticks-ref)/120;split.textContent=(d>0?"+":d<0?"−":"±")+Math.abs(d).toFixed(3);split.dataset.delta=d>0?"slow":"fast";}else{split.textContent=cp===4?"ZIEL":fmt(ticks);split.dataset.delta="";}splitUntil=now+2800;}
+  if(!finished&&now>splitUntil)el("#split").textContent="";
   const drive=drivetrain(curr[3],gas);el("#gear").textContent=String(drive.gear);const rpm=document.querySelector<HTMLProgressElement>("#rpm")!;rpm.value=drive.rpm;el("#tach-fill").setAttribute("stroke-dasharray",Math.min(100,drive.rpm/11800*100)+" 100");
   speedEl.textContent=String(Math.round(curr[3]));timeEl.textContent=fmt(ticks);cpEl.textContent=Math.min(3,cp)+" / 3";document.querySelectorAll(".gate-dots i").forEach((v,i)=>v.classList.toggle("passed",i<cp));
-  if(finished&&!recorded){recorded=true;if(!record||ticks<record.ticks){record=recorder.finish(ticks);saveRecord(recordKey,record);updateBest();}}
+  if(finished&&!recorded){recorded=true;if(!record||ticks<record.ticks){record={...recorder.finish(ticks),splits:splits.slice()};saveRecord(recordKey,record);updateBest();}}
   const boost=sim.state(9)>0;surfaceEl.textContent=boost?"TURBO":(["Asphalt","Erde","Eis","Turbo","Gras"][sim.state(8)]??"Asphalt");surfaceEl.classList.toggle("boost",boost);
   audio.update(curr[3],gas,steer,sim.state(8)!==0,boost,!menu.isOpen()&&!paused&&!editor.open&&!settings.open&&!finished&&!renderer.isLost());
   message.textContent=renderer.isLost()?"Grafikgerät verloren. Bitte Seite neu laden.":paused?"Pause · Menü zum Fortsetzen":finished?"Ziel! "+fmt(ticks)+(map===CUSTOM?"":" · "+medalFor(map,ticks))+" · R für neuen Versuch":!ticks?"W / ↑ zum Starten":sim.state(12)>0?"":sim.state(7)>0?"Abseits der Strecke":"";

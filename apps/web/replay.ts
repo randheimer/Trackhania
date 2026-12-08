@@ -9,6 +9,7 @@ export function loadRecord(map:number|string):RecordData|null{
   const v=JSON.parse(localStorage.getItem(key(map))??"null") as RecordData|null;
   if(!v||!Number.isInteger(v.ticks)||v.ticks<=0||!Array.isArray(v.samples)||v.samples.length>LIMIT)return null;
   let last=-1;for(const s of v.samples){if(!Array.isArray(s)||s.length!==6||!s.every(Number.isFinite)||!Number.isInteger(s[0])||s[0]<=last||s[0]>v.ticks)return null;last=s[0];}
+  if(v.splits!==undefined&&(!Array.isArray(v.splits)||v.splits.length>4||!v.splits.every(n=>Number.isFinite(n)&&n>=0&&n<=v.ticks)))delete v.splits;
   return v;
  }catch{return null;}
 }

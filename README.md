@@ -34,3 +34,5 @@ See [visual/audio plan](docs/VISUAL-AUDIO-PLAN.md). The first build attempts to 
 
 ## Front end and casual rooms
 The game opens at the tiled menu. Solo lists all 25 original route previews with PBs and difficulty filters. Escape opens the menu. Multiplayer private rooms relay cosmetic vehicle poses for up to eight people; no synchronized ranked race, authoritative physics, accounts or public matchmaking yet. By default the server is local; set HOST=0.0.0.0 explicitly for trusted LAN play (firewall permitting). All players must access the same server. WebGPU requires a secure context; remote LAN clients may require HTTPS. Recorded engine loops are preferred; a synthesized offline fallback is used if they are missing. No build or test run for this change.
+
+Checkpoint split comparisons use the locally saved personal-best splits when present. Cosmetic remote vehicle poses are interpolated; the same-room track is fixed when the first player creates it. No build/test execution for this update.
