@@ -31,7 +31,7 @@ export const raceSocket={
     // No client finish or time is accepted. Server arrival time includes waiting and network delay.
     const ms=Math.max(1,now-r.startAt,Math.round(run.steps*1000/120));
     ws.data.finish=ms;ws.data.verified=true;
-    if(ws.data.guest)try{saveBest(r.map,ws.data.guest,ws.data.name,ms);}catch(e){console.error("Leaderboard write failed",e);}
+    if(ws.data.guest)try{saveBest(r.map,ws.data.guest,ws.data.name,ms,run.replay());}catch(e){console.error("Leaderboard write failed",e);}
     publish(r);
     if(drivers(r).every(p=>p.data.finish!==undefined||p.data.rejected)&&!Array.from(r.saved.values()).some(s=>!s.data.spectator&&s.expires>now&&s.data.raceRound===r!.round&&s.data.finish===undefined))end(r);
    }
