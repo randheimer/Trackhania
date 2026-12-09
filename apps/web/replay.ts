@@ -5,7 +5,7 @@ export type Pose=[number,number,number,number,number,number,number,number,number
 export type Sample=[number,...Pose];
 export type RecordData={ticks:number,samples:Sample[];splits?:number[]};
 const LIMIT=7200;
-const key=(map:number|string)=>"trackhania:physics-7:"+map;
+const key=(map:number|string)=>"trackhania:physics-8:"+map;
 export const poseQuat=(p:Pose)=>normalizeQuat(p.slice(5,9) as Quat);
 export function mixPose(p:Pose,q:Pose,t:number):Pose{
  const angle=Math.atan2(Math.sin(q[2]-p[2]),Math.cos(q[2]-p[2]));
