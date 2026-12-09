@@ -207,7 +207,7 @@ impl Race{
    self.suspension[i]+=(target-self.suspension[i])*(DT*28.).min(1.);
   }
   self.supported=road_contacts>=2||near_road>=2;
-  if let Some(n)=near_normal.try_normalize(0.001){self.support_up=n;}
+  if let Some(n)=near_normal.try_normalize(0.001){self.support_up=if was_supported&&old_support.dot(&n)>0.25{(old_support*0.68+n*0.32).normalize()}else{n};}
   self.airborne=contacts==0&&!self.supported;self.offroad=road_contacts==0&&near_road==0;
   if self.surface==3&&speed>3.{self.boost=90;}else{self.boost=self.boost.saturating_sub(1);}
   {
@@ -238,7 +238,7 @@ impl Race{
   self.world.step();
   let new=self.origin();let actual=*self.body().linvel();let (p,d)=self.route.nearest(new);self.progress=p;
   let rail_impulse=self.world.rail_impulse();
-  if rail_impulse>25.{self.rail_hold=45;self.impact=(rail_impulse/MASS).max(self.impact);}else{self.rail_hold=self.rail_hold.saturating_sub(1);}
+  if rail_impulse>25.{self.rail_hold=45;}else{self.rail_hold=self.rail_hold.saturating_sub(1);}
   // State 15 is a short HUD latch backed only by the actual rail contact pair.
   self.impact=if self.rail_hold>0{4.}else{0.};
   if !new.coords.iter().all(|v|v.is_finite())||d>42.||new.y< -6.||actual.norm()>180.{self.respawn();return;}
@@ -276,6 +276,29 @@ mod handling_tests {
   let before=race.origin().x;
   for _ in 0..48{race.step(0.7,0.,0.);}
   race.origin().x-before
+ }
+
+ #[test]
+ fn braking_and_ground_landing_do_not_report_rail_contact(){
+  let nodes=std::array::from_fn(|i|Node{p:point![0.,0.,-180.+i as f32*3.],bank:0.,surface:0,gap:false,rail:false});
+  let mut race=Race::new(Route::build(CUSTOM,nodes,false,false));
+  {
+   let b=&mut race.world.bodies[race.world.body];
+   let mut position=*b.position();position.translation.vector.y+=1.2;
+   b.set_position(position,true);b.set_linvel(vector![0.,-5.,55.56],true);
+  }
+  for _ in 0..180{race.step(0.,0.6,0.);assert_eq!(race.state(15),0.);}
+ }
+
+ #[test]
+ fn actual_rail_impact_sets_hud_latch(){
+  let nodes=std::array::from_fn(|i|Node{p:point![0.,0.,-180.+i as f32*3.],bank:0.,surface:0,gap:false,rail:true});
+  let mut race=Race::new(Route::build(CUSTOM,nodes,false,false));
+  let b=&mut race.world.bodies[race.world.body];
+  let mut p=*b.position();p.translation.vector.x=7.5;p.translation.vector.z+=30.;
+  b.set_position(p,true);b.set_linvel(vector![9.,0.,0.],true);
+  let mut hit=false;for _ in 0..40{race.step(0.,0.,0.);hit|=race.state(15)>3.;}
+  assert!(hit,"expected actual rail collision");
  }
 
  #[test]
