@@ -6,7 +6,12 @@ use rapier3d::na::{Matrix3,Rotation3,Translation3,UnitQuaternion,Unit};
 const MASS:f32=720.;
 const CENTER:f32=0.50;
 const WHEELS:[(f32,f32,f32);4]=[(-0.99,1.28,0.35),(-0.99,-1.34,0.38),(0.99,1.28,0.35),(0.99,-1.34,0.38)];
-const REST:f32=0.32;
+const REST:f32=0.42;
+const WHEEL_TRAVEL:f32=0.24;
+const SPRING_RATE:f32=55000.;
+const SPRING_DAMP:f32=6500.;
+const MAX_LAUNCH_Y:f32=8.5;
+const AIR_GRAVITY_SCALE:f32=1.6;
 const ROAD_TAG:u128=10;
 const GRASS_TAG:u128=20;
 const RAIL_TAG:u128=30;
@@ -95,7 +100,7 @@ impl Triangles{
 }
 struct World{
  pipeline:PhysicsPipeline,islands:IslandManager,broad:BroadPhaseMultiSap,narrow:NarrowPhase,
- bodies:RigidBodySet,colliders:ColliderSet,impulse:ImpulseJointSet,multibody:MultibodyJointSet,ccd:CCDSolver,query:QueryPipeline,params:IntegrationParameters,body:RigidBodyHandle
+ bodies:RigidBodySet,colliders:ColliderSet,impulse:ImpulseJointSet,multibody:MultibodyJointSet,ccd:CCDSolver,query:QueryPipeline,params:IntegrationParameters,body:RigidBodyHandle,chassis:ColliderHandle
 }
 impl World{
  fn new(route:&Route)->Self{
@@ -116,10 +121,17 @@ impl World{
   let f=route.frames[0];let p=route.nodes[0].p+f.up*(CENTER+0.07)+f.forward*2.5;
   let body=bodies.insert(RigidBodyBuilder::dynamic().position(Isometry::from_parts(Translation3::from(p.coords),f.rotation())).ccd_enabled(true).can_sleep(false).linear_damping(0.035).angular_damping(0.8).build());
   // Compact chassis collider, lower than wheel hubs and inside the visible body.
-  colliders.insert_with_parent(ColliderBuilder::cuboid(0.69,0.16,1.72).mass(MASS).friction(0.38).restitution(0.05).build(),body,&mut bodies);
+  let chassis=colliders.insert_with_parent(ColliderBuilder::cuboid(0.69,0.16,1.72).mass(MASS).friction(0.38).restitution(0.0).build(),body,&mut bodies);
   let mut query=QueryPipeline::new();query.update(&colliders);
   let mut params=IntegrationParameters::default();params.dt=DT;params.max_ccd_substeps=4;
-  Self{pipeline:PhysicsPipeline::new(),islands:IslandManager::new(),broad:BroadPhaseMultiSap::new(),narrow:NarrowPhase::new(),bodies,colliders,impulse:ImpulseJointSet::new(),multibody:MultibodyJointSet::new(),ccd:CCDSolver::new(),query,params,body}
+  Self{pipeline:PhysicsPipeline::new(),islands:IslandManager::new(),broad:BroadPhaseMultiSap::new(),narrow:NarrowPhase::new(),bodies,colliders,impulse:ImpulseJointSet::new(),multibody:MultibodyJointSet::new(),ccd:CCDSolver::new(),query,params,body,chassis}
+ }
+ // A landing, brake event or ground strike is not a guardrail collision.
+ fn rail_impulse(&self)->f32{
+  self.narrow.contact_pairs_with(self.chassis).filter_map(|pair|{
+   let other=if pair.collider1==self.chassis{pair.collider2}else{pair.collider1};
+   if pair.has_any_active_contact&&self.colliders[other].user_data==RAIL_TAG{Some(pair.total_impulse_magnitude())}else{None}
+  }).fold(0.,f32::max)
  }
  fn step(&mut self){self.pipeline.step(&vector![0.,-9.81,0.],&self.params,&mut self.islands,&mut self.broad,&mut self.narrow,&mut self.bodies,&mut self.colliders,&mut self.impulse,&mut self.multibody,&mut self.ccd,Some(&mut self.query),&(),&());}
 }
@@ -137,10 +149,10 @@ fn grip_forces(long:f32,side:f32,cap:f32,steering_priority:bool)->(f32,f32){
  }
 }
 pub struct Race{
- pub route:Route,world:World,ticks:u32,checkpoint:usize,started:bool,finished:bool,progress:f32,surface:u32,offroad:bool,airborne:bool,steer:f32,boost:u32,impact:f32,suspension:[f32;4]
+ pub route:Route,world:World,ticks:u32,checkpoint:usize,started:bool,finished:bool,progress:f32,surface:u32,offroad:bool,airborne:bool,steer:f32,boost:u32,impact:f32,suspension:[f32;4],supported:bool,support_up:Vector<Real>,rail_hold:u32
 }
 impl Race{
- pub fn new(route:Route)->Self{let world=World::new(&route);Self{route,world,ticks:0,checkpoint:0,started:false,finished:false,progress:0.,surface:0,offroad:false,airborne:false,steer:0.,boost:0,impact:0.,suspension:[0.;4]}}
+ pub fn new(route:Route)->Self{let world=World::new(&route);Self{route,world,ticks:0,checkpoint:0,started:false,finished:false,progress:0.,surface:0,offroad:false,airborne:false,steer:0.,boost:0,impact:0.,suspension:[0.;4],supported:false,support_up:vector![0.,1.,0.],rail_hold:0}}
  fn body(&self)->&RigidBody{&self.world.bodies[self.world.body]}
  fn origin(&self)->Point<Real>{self.body().position()*point![0.,-CENTER,0.]}
  pub fn respawn(&mut self){
@@ -148,7 +160,7 @@ impl Race{
   let mut i=self.route.gate(self.checkpoint.min(3));while self.checkpoint>0&&self.route.frames[i].up.y<0.85{self.checkpoint-=1;i=self.route.gate(self.checkpoint);}
   let f=self.route.frames[i];let p=self.route.nodes[i].p+f.up*(CENTER+0.12)+f.forward*2.5;
   let b=&mut self.world.bodies[self.world.body];b.set_position(Isometry::from_parts(Translation3::from(p.coords),f.rotation()),true);b.set_linvel(vector![0.,0.,0.],true);b.set_angvel(vector![0.,0.,0.],true);b.reset_forces(true);b.reset_torques(true);
-  self.progress=i as f32;self.surface=self.route.nodes[i].surface;self.steer=0.;self.boost=0;self.impact=0.;self.suspension=[0.;4];self.airborne=false;self.offroad=false;
+  self.progress=i as f32;self.surface=self.route.nodes[i].surface;self.steer=0.;self.boost=0;self.impact=0.;self.suspension=[0.;4];self.airborne=false;self.offroad=false;self.supported=false;self.support_up=f.up;self.rail_hold=0;
  }
  pub fn step(&mut self,gas:f32,brake:f32,steer:f32){
   if self.finished{return}
@@ -157,11 +169,12 @@ impl Race{
   let up=pos.rotation*vector![0.,1.,0.];let forward=pos.rotation*vector![0.,0.,1.];
   self.steer+=(steer-self.steer)*(DT*14.).min(1.);self.impact=(self.impact-12.*DT).max(0.);
   let steer_angle=self.steer*0.52/(1.+speed*0.017+speed*speed*0.00030);
-  let mut contacts=0;let mut road_contacts=0;let mut normal_sum=vector![0.,0.,0.];let mut forces=[None;4];
+  let mut contacts=0;let mut road_contacts=0;let mut near_road=0;let mut normal_sum=vector![0.,0.,0.];let mut near_normal=vector![0.,0.,0.];let mut forces=[None;4];
+  let was_supported=self.supported;let old_support=self.support_up;
   self.surface=4;
   for (i,(x,z,radius)) in WHEELS.iter().copied().enumerate(){
    let attach=pos*point![x,0.14,z];let ray=Ray::new(attach,-up);
-   let hit=self.world.query.cast_ray_and_get_normal(&self.world.bodies,&self.world.colliders,&ray,REST+radius+0.24,true,QueryFilter::default().exclude_rigid_body(self.world.body));
+   let hit=self.world.query.cast_ray_and_get_normal(&self.world.bodies,&self.world.colliders,&ray,REST+radius+WHEEL_TRAVEL,true,QueryFilter::default().exclude_rigid_body(self.world.body));
    let mut target=-0.12;
    if let Some((handle,hit))=hit{
     let tag=self.world.colliders[handle].user_data;
@@ -169,7 +182,10 @@ impl Race{
     if n.dot(&up)>0.12&&tag!=RAIL_TAG{
      let compression=REST-(toi-radius);target=compression.clamp(-0.12,0.15);
      let at=ray.point_at(toi);let v=self.body().velocity_at_point(&at);
-     let load=(compression*42000.-v.dot(&n)*5200.).clamp(0.,22000.);
+     let is_road=(ROAD_TAG..ROAD_TAG+4).contains(&tag);
+     if is_road{near_road+=1;near_normal+=n;}
+     // Suspension is unilateral: it supports/pushes, but cannot pull the wheel across a gap.
+     let load=if compression> -0.035{(compression*SPRING_RATE-v.dot(&n)*SPRING_DAMP).clamp(0.,32000.)}else{0.};
      if load>0.{
       contacts+=1;normal_sum+=n;
       let s=if (ROAD_TAG..ROAD_TAG+4).contains(&tag){road_contacts+=1;(tag-ROAD_TAG) as u32}else{4};
@@ -190,22 +206,41 @@ impl Race{
    }
    self.suspension[i]+=(target-self.suspension[i])*(DT*28.).min(1.);
   }
-  self.airborne=contacts==0;self.offroad=road_contacts==0;
+  self.supported=road_contacts>=2||near_road>=2;
+  if let Some(n)=near_normal.try_normalize(0.001){self.support_up=if was_supported&&old_support.dot(&n)>0.25{(old_support*0.68+n*0.32).normalize()}else{n};}
+  self.airborne=contacts==0&&!self.supported;self.offroad=road_contacts==0&&near_road==0;
   if self.surface==3&&speed>3.{self.boost=90;}else{self.boost=self.boost.saturating_sub(1);}
   {
    let b=&mut self.world.bodies[self.world.body];b.reset_forces(true);b.reset_torques(true);
    for (force,point) in forces.into_iter().flatten(){b.add_force_at_point(force,point,true);}
    let drag=velocity*(0.8+speed*0.45);b.add_force(-drag,true);
-   if contacts>0{
-    // Arcade aerodynamic grip acts through the chassis only when tires are in contact.
-    // No attraction to a centerline and no snapping the car to the track.
-    b.add_force(-up*(500.+2.5*speed*speed).min(18000.),true);
-    if let Some(n)=normal_sum.try_normalize(0.001){b.add_torque(up.cross(&n)*3600.,true);}
+   if self.supported||contacts>0{
+    // Follow the local surface normal, including banked and inverted road. Do not steer or
+    // teleport the chassis onto a centerline; true gaps remain ballistic.
+    let n=if self.supported{self.support_up}else{normal_sum.try_normalize(0.001).unwrap_or(up)};
+    let coverage=if self.supported{(near_road as f32/4.).clamp(0.5,1.)}else{0.25};
+    let angular=*b.angvel();
+    let pitch_roll=angular-n*angular.dot(&n);
+    let align=up.cross(&n)*(12500.+speed*100.);
+    b.add_torque(align-pitch_roll*(5500.+speed*45.),true);
+    // Strong road-relative grip at speed, including short unloading at a crest.
+    b.add_force(-n*((1200.+4.4*speed*speed).min(24000.)*coverage),true);
+   }else{
+    // Free flight: keep angular motion controlled and shorten arcade jumps without a
+    // hidden road tether. The launch cap only applies when departing an upright road.
+    if was_supported&&old_support.y>0.65&&velocity.y>MAX_LAUNCH_Y{
+     let mut v=velocity;v.y=MAX_LAUNCH_Y;b.set_linvel(v,true);
+    }
+    b.add_force(vector![0.,-MASS*9.81*(AIR_GRAVITY_SCALE-1.),0.],true);
+    let angular=*b.angvel();b.add_torque(-angular*950.,true);
    }
   }
   self.world.step();
   let new=self.origin();let actual=*self.body().linvel();let (p,d)=self.route.nearest(new);self.progress=p;
-  self.impact=self.impact.max((velocity.norm()-actual.norm()).max(0.)/DT*0.07);
+  let rail_impulse=self.world.rail_impulse();
+  if rail_impulse>25.{self.rail_hold=45;}else{self.rail_hold=self.rail_hold.saturating_sub(1);}
+  // State 15 is a short HUD latch backed only by the actual rail contact pair.
+  self.impact=if self.rail_hold>0{4.}else{0.};
   if !new.coords.iter().all(|v|v.is_finite())||d>42.||new.y< -6.||actual.norm()>180.{self.respawn();return;}
   if self.started&&self.route.crossed(self.route.gate(self.checkpoint+1),old,new){
    self.checkpoint+=1;if self.checkpoint==4{self.finished=true;}
@@ -241,6 +276,29 @@ mod handling_tests {
   let before=race.origin().x;
   for _ in 0..48{race.step(0.7,0.,0.);}
   race.origin().x-before
+ }
+
+ #[test]
+ fn braking_and_ground_landing_do_not_report_rail_contact(){
+  let nodes=std::array::from_fn(|i|Node{p:point![0.,0.,-180.+i as f32*3.],bank:0.,surface:0,gap:false,rail:false});
+  let mut race=Race::new(Route::build(CUSTOM,nodes,false,false));
+  {
+   let b=&mut race.world.bodies[race.world.body];
+   let mut position=*b.position();position.translation.vector.y+=1.2;
+   b.set_position(position,true);b.set_linvel(vector![0.,-5.,55.56],true);
+  }
+  for _ in 0..180{race.step(0.,0.6,0.);assert_eq!(race.state(15),0.);}
+ }
+
+ #[test]
+ fn actual_rail_impact_sets_hud_latch(){
+  let nodes=std::array::from_fn(|i|Node{p:point![0.,0.,-180.+i as f32*3.],bank:0.,surface:0,gap:false,rail:true});
+  let mut race=Race::new(Route::build(CUSTOM,nodes,false,false));
+  let b=&mut race.world.bodies[race.world.body];
+  let mut p=*b.position();p.translation.vector.x=7.5;p.translation.vector.z+=30.;
+  b.set_position(p,true);b.set_linvel(vector![9.,0.,0.],true);
+  let mut hit=false;for _ in 0..40{race.step(0.,0.,0.);hit|=race.state(15)>3.;}
+  assert!(hit,"expected actual rail collision");
  }
 
  #[test]

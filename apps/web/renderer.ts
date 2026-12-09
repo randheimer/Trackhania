@@ -1,4 +1,4 @@
-import {camera,sunCamera,anglesQuat,rotateQuat,type Vec,type Quat,type RoadFrame} from "./math";
+import {camera,sunCamera,anglesQuat,rotateQuat,mixQuat,type Vec,type Quat,type RoadFrame} from "./math";
 import {makeTrack,makeCar} from "./mesh";
 import type {Pose} from "./replay";
 import {liveries} from "./liveries";
@@ -123,21 +123,22 @@ export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[],surface
   });
   if(id>=0)previewCache.set(id,task);previewQueue=task.then(()=>{},()=>{previewCache.delete(id);});return task;
  }
- let eye:Vec|undefined;let lost=false;let resolution=1;
+ let eye:Vec|undefined;let cameraOrientation:Quat|undefined;let lost=false;let resolution=1;
  void device.lost.then(()=>{lost=true;document.querySelector("#message")!.textContent="Grafikgerät verloren. Bitte Seite neu laden.";});
  return {renderPreview,setLivery(index:number){const l=liveries[index];if(!l)return;for(const {factoryBase,carBase,carBuffer} of cars){for(let i=3;i<factoryBase.length;i+=6){const r=factoryBase[i],g=factoryBase[i+1],b=factoryBase[i+2];const shade=g/.19;const blue=shade>.4&&shade<1.1&&Math.abs(r-.12*shade)<.00001&&Math.abs(b-.29*shade)<.00001;const k=r/.78;const red=k>.4&&k<1.1&&Math.abs(g-.09*k)<.00001&&Math.abs(b-.075*k)<.00001;const c=blue?l.body:red?l.stripe:undefined;for(let j=0;j<3;j++)carBase[(i-3)/6*10+3+j]=c?c[j]*(blue?shade:k):factoryBase[i+j];}device.queue.writeBuffer(carBuffer,0,carBase);}},setQuality(value:number){resolution=value;},isLost(){return lost;},setTrack(p:Vec[],s:number[],g:boolean[],loop=false,r:boolean[]=[],id=0,frames?:RoadFrame[]){
   const data=new Float32Array(makeTrack(p,s,g,loop,r,id,frames).data);
   const next=device.createBuffer({size:data.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
   device.queue.writeBuffer(next,0,data);const old=staticBuf;staticBuf=next;track=data;
-  void device.queue.onSubmittedWorkDone().then(()=>old.destroy());eye=undefined;
- },resetCamera(){eye=undefined;travel=0;},draw(x:number,z:number,yaw:number,speed:number,dt:number,close:boolean,ghost?:Pose,y=0,pitch=0,peers:Pose[]=[],steer=0,distance=0,overhead=false,suspension:number[]=[0,0,0,0],orientation:Quat=anglesQuat(yaw,pitch)){
+  void device.queue.onSubmittedWorkDone().then(()=>old.destroy());eye=undefined;cameraOrientation=undefined;
+ },resetCamera(){eye=undefined;cameraOrientation=undefined;travel=0;},draw(x:number,z:number,yaw:number,speed:number,dt:number,close:boolean,ghost?:Pose,y=0,pitch=0,peers:Pose[]=[],steer=0,distance=0,overhead=false,suspension:number[]=[0,0,0,0],orientation:Quat=anglesQuat(yaw,pitch)){
   if(lost)return;
   const {carBase,carBuffer}=cars[resolution<1?1:0];
   const scale=Math.min(devicePixelRatio,1.5)*resolution;
   const w=Math.min(device.limits.maxTextureDimension2D,Math.max(1,Math.floor(canvas.clientWidth*scale))),h=Math.min(device.limits.maxTextureDimension2D,Math.max(1,Math.floor(canvas.clientHeight*scale)));
   const samples=resolution>=1?4:1;
   if(!depth||w!==canvas.width||h!==canvas.height||samples!==sampleCount){canvas.width=w;canvas.height=h;depth?.destroy();msaa?.destroy();sampleCount=samples;depth=device.createTexture({size:[w,h],sampleCount:samples,format:"depth24plus",usage:GPUTextureUsage.RENDER_ATTACHMENT});msaa=samples===4?device.createTexture({size:[w,h],sampleCount:4,format,usage:GPUTextureUsage.RENDER_ATTACHMENT}):undefined;}
-  const forward=rotateQuat(orientation,[0,0,1]),up=rotateQuat(orientation,[0,1,0]),right=rotateQuat(orientation,[1,0,0]),dist=close?5.8:8.2+speed*.009;
+  cameraOrientation=cameraOrientation&&eye?mixQuat(cameraOrientation,orientation,1-Math.exp(-Math.min(dt,0.1)*12)):orientation;
+  const forward=rotateQuat(cameraOrientation,[0,0,1]),up=rotateQuat(cameraOrientation,[0,1,0]),right=rotateQuat(cameraOrientation,[1,0,0]),dist=close?5.8:8.2+speed*.009;
   const base:Vec=[x,y,z];const targetEye:Vec=base.map((v,i)=>v-forward[i]*(overhead?14:dist)+up[i]*(overhead?28:close?2.15:4.15)+right[i]*(overhead?18:0)) as Vec;
   if(!eye||Math.hypot(eye[0]-x,eye[1]-y,eye[2]-z)>55)eye=targetEye;else {const a=1-Math.exp(-dt*18);for(let i=0;i<3;i++)eye[i]+=(targetEye[i]-eye[i])*a;}
   const target:Vec=overhead?base:base.map((v,i)=>v+forward[i]*5+up[i]*1.1) as Vec;
