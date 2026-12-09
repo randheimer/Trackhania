@@ -59,11 +59,11 @@ export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],close
   }
   if(rails[i]){
    for(const s of [-1,1]){
-    const inner=s*8.65,outer=s*8.88,c:Color=[.49,.53,.57],dark:Color=[.28,.31,.34];
-    m.quad(edge(i,inner,.40),edge(j,inner,.40),edge(j,inner,.88),edge(i,inner,.88),c);
-    m.quad(edge(i,outer,.40),edge(j,outer,.40),edge(j,outer,.88),edge(i,outer,.88),dark);
-    m.quad(edge(i,inner,.88),edge(j,inner,.88),edge(j,outer,.88),edge(i,outer,.88),[.67,.70,.72]);
-    if(i%2===0&&frames[i].up[1]>.96&&theme!==49){const p=edge(i,s*8.80,0);m.box(p[0],p[1],p[2],.18,.92,.18,dark);}
+    const inner=s*8.65,outer=s*9.0,c:Color=[.49,.53,.57],dark:Color=[.28,.31,.34];
+    const a=edge(i,inner,-.20),b=edge(j,inner,-.20),d=edge(i,inner,1.45),e=edge(i,outer,-.20),f=edge(j,outer,-.20),g=edge(j,outer,1.45),h=edge(i,outer,1.45),top=edge(j,inner,1.45);
+    m.quad(a,b,top,d,c);m.quad(e,h,g,f,dark);m.quad(d,top,g,h,[.67,.70,.72]);m.quad(a,e,f,b,dark);
+    if((!closed&&i===0)||!rails[(i+n-1)%n]||gaps[(i+n-1)%n])m.quad(a,d,h,e,dark);
+    if((!closed&&j===n-1)||!rails[j]||gaps[j])m.quad(b,f,g,top,dark);
    }
   }
   if(surface===0){
