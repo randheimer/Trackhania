@@ -1,7 +1,7 @@
 import {storage} from "./storage";
 const defaults={gas:["KeyW","ArrowUp"],brake:["KeyS","ArrowDown","Space"],left:["KeyA","ArrowLeft"],right:["KeyD","ArrowRight"],restart:["KeyR"],checkpoint:["Backspace"],camera:["KeyC"]};
 type Action=keyof typeof defaults;
-const labels:Record<Action,string>={gas:"Beschleunigen",brake:"Bremsen",left:"Links",right:"Rechts",restart:"Neustart",checkpoint:"Checkpoint",camera:"Kamera"};
+const labels:Record<Action,string>={gas:"Beschleunigen",brake:"Bremse / Rückwärts",left:"Links",right:"Rechts",restart:"Neustart",checkpoint:"Checkpoint",camera:"Kamera"};
 const actions=Object.keys(defaults) as Action[];
 const valid=(s:string)=>/^(Key[A-Z]|Digit[0-9]|Arrow(Up|Down|Left|Right)|Space|Backspace|Enter|Shift(Left|Right)|Control(Left|Right)|Numpad[0-9])$/.test(s);
 const label=(s:string)=>s.replace(/^Key/,"").replace(/^Digit/,"").replace("ArrowUp","↑").replace("ArrowDown","↓").replace("ArrowLeft","←").replace("ArrowRight","→").replace("Space","Leertaste");
