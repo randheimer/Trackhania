@@ -11,3 +11,15 @@ export function decodeInput(bytes:ArrayBufferView):Input|null{
  if(v.getUint8(0)!==2||count<1||count>12||s===-128||v.getUint8(7)!==0)return null;
  return {count,seq:v.getUint16(2,true),gas:v.getUint8(4)/255,brake:v.getUint8(5)/255,steer:s/127};
 }
+
+// Protocol 5: concatenate up to eight existing fixed-size input records in one WS message.
+export function decodeInputs(bytes:ArrayBufferView):Input[]|null{
+ if(!bytes.byteLength||bytes.byteLength%8!==0||bytes.byteLength>64)return null;
+ const inputs:Input[]=[];let ticks=0;
+ for(let i=0;i<bytes.byteLength;i+=8){
+  const input=decodeInput(new Uint8Array(bytes.buffer,bytes.byteOffset+i,8));if(!input)return null;
+  if(inputs.length&&input.seq!==inputs[inputs.length-1].seq+inputs[inputs.length-1].count)return null;
+  ticks+=input.count;if(ticks>48)return null;inputs.push(input);
+ }
+ return inputs;
+}
