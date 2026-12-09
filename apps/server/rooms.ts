@@ -12,7 +12,7 @@ const rooms=new Map<string,Room>();
 // Coalesce all driver poses on a fixed 25 Hz clock. Slow receivers skip stale
 // snapshots rather than building up a queue; the next packet is independent.
 function snapshotRoom(r:Room,only?:ServerWebSocket<Client>){
- if(!r.running)return;
+ if(!r.running||!r.clients.size)return;
  const now=Date.now();const poses:TimedPose[]=[];
  for(const p of r.clients)if(!p.data.spectator&&p.data.pose&&p.data.slot!==undefined)poses.push({slot:p.data.slot,pose:p.data.pose});
  for(const p of only?[only]:r.clients){
@@ -36,7 +36,7 @@ export const raceSocket={
   if(typeof raw!=="string"){
    const r=rooms.get(ws.data.room),now=Date.now(),run=ws.data.run;
    if(ws.data.spectator||!r?.running||now<r.startAt-100||now>=r.endAt||!run||ws.data.slot===undefined||ws.data.finish!==undefined)return;
-   const packets=decodeInputs(raw);if(!packets)return;
+   const packets=decodeInputs(raw);if(!packets){if(!ws.data.rejected){ws.data.rejected=true;run.invalid=true;send(ws,{type:"invalid",message:"Ungültiges Eingabepaket."});publish(r);}return;}
    let accepted=true;for(const packet of packets){if(run.finished)break;if(!run.apply(packet,now-r.startAt)){accepted=false;break;}}
    if(!accepted){if(run.invalid&&!ws.data.rejected){ws.data.rejected=true;send(ws,{type:"invalid",message:"Lauf ungültig: Eingabefolge oder Simulationszeit stimmt nicht."});publish(r);}return;}
    ws.data.pose=run.pose();
