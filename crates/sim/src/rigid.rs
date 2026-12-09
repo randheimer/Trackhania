@@ -360,6 +360,33 @@ mod handling_tests {
  }
 
  #[test]
+ fn reverse_from_rest_and_switch_back_to_forward(){
+  let nodes=std::array::from_fn(|i|Node{p:point![0.,0.,-180.+i as f32*3.],bank:0.,surface:0,gap:false,rail:false});
+  let mut race=Race::new(Route::build(CUSTOM,nodes,false,false));
+  let b=&mut race.world.bodies[race.world.body];let mut p=*b.position();p.translation.vector.z+=60.;b.set_position(p,true);
+  for _ in 0..60{race.step(0.,0.,0.);}
+  let z=race.origin().z;
+  for _ in 0..120{race.step(0.,1.,0.);}
+  assert!(race.state(16)< -0.5&&race.origin().z<z-0.5);
+  for _ in 0..240{race.step(1.,0.,0.);}
+  assert!(race.state(16)>0.5);
+ }
+
+ #[test]
+ fn fast_full_steering_stays_upright_and_rails_contain_car(){
+  let nodes=std::array::from_fn(|i|Node{p:point![0.,0.,-180.+i as f32*3.],bank:0.,surface:0,gap:false,rail:true});
+  for steer in [-1.,1.]{
+   let mut race=Race::new(Route::build(CUSTOM,nodes,false,false));
+   let b=&mut race.world.bodies[race.world.body];let mut p=*b.position();p.translation.vector.z+=40.;b.set_position(p,true);
+   for _ in 0..60{race.step(0.,0.,0.);}
+   race.world.bodies[race.world.body].set_linvel(vector![0.,0.,55.56],true);
+   for _ in 0..180{race.step(1.,0.,steer);let up=race.body().rotation()*vector![0.,1.,0.];
+    assert!(up.y>0.85,"car rolled over");assert!(race.origin().x.abs()<8.7,"car crossed rail");
+   }
+  }
+ }
+
+ #[test]
  fn tarmac_catches_a_slide_faster_than_ice(){
   let dry=controlled_slip(0).abs();
   let ice=controlled_slip(2).abs();
