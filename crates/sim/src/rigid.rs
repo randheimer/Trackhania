@@ -2,6 +2,7 @@
 //! World conventions match WebGPU: x right, y up, z forward; SI units.
 use super::{course,height,gap,rail,surface,N,DT,WIDTH,GATES,CUSTOM};
 use rapier3d::prelude::*;
+use rapier3d::parry::{query::ShapeCastOptions,shape::Cuboid};
 use rapier3d::na::{Matrix3,Rotation3,Translation3,UnitQuaternion,Unit};
 const MASS:f32=720.;
 const CENTER:f32=0.50;
@@ -15,6 +16,12 @@ const AIR_GRAVITY_SCALE:f32=1.6;
 const ROAD_TAG:u128=10;
 const GRASS_TAG:u128=20;
 const RAIL_TAG:u128=30;
+const RAIL_IN:f32=8.65;
+const RAIL_OUT:f32=9.0;
+const RAIL_BOTTOM:f32=-0.20;
+const RAIL_TOP:f32=1.45;
+fn hull_half()->Vector<Real>{vector![1.16,0.22,1.98]}
+const REVERSE_MAX:f32=11.11;
 #[derive(Clone,Copy,Debug)]
 pub struct Node{pub p:Point<Real>,pub bank:f32,pub surface:u32,pub gap:bool,pub rail:bool}
 impl Default for Node{fn default()->Self{Self{p:point![0.,0.,0.],bank:0.,surface:0,gap:false,rail:false}}}
@@ -110,20 +117,27 @@ impl World{
    let j=(i+1)%N;if route.nodes[i].gap{continue}
    meshes[route.nodes[i].surface.min(3) as usize].quad(route.edge(i,-8.,0.),route.edge(j,-8.,0.),route.edge(j,8.,0.),route.edge(i,8.,0.));
    if route.nodes[i].rail{for s in [-1.,1.]{
-    let a=route.edge(i,s*8.65,0.40);let b=route.edge(j,s*8.65,0.40);let c=route.edge(j,s*8.65,0.88);let d=route.edge(i,s*8.65,0.88);
-    rails.quad(a,b,c,d);rails.quad(route.edge(i,s*8.88,0.40),route.edge(i,s*8.88,0.88),route.edge(j,s*8.88,0.88),route.edge(j,s*8.88,0.40));rails.quad(d,c,route.edge(j,s*8.88,0.88),route.edge(i,s*8.88,0.88));
+    // Closed, thick rail ribbon; no opening underneath a low formula chassis.
+    let a=route.edge(i,s*RAIL_IN,RAIL_BOTTOM);let b=route.edge(j,s*RAIL_IN,RAIL_BOTTOM);
+    let c=route.edge(j,s*RAIL_IN,RAIL_TOP);let d=route.edge(i,s*RAIL_IN,RAIL_TOP);
+    let e=route.edge(i,s*RAIL_OUT,RAIL_BOTTOM);let f=route.edge(j,s*RAIL_OUT,RAIL_BOTTOM);
+    let g=route.edge(j,s*RAIL_OUT,RAIL_TOP);let h=route.edge(i,s*RAIL_OUT,RAIL_TOP);
+    rails.quad(a,b,c,d);rails.quad(e,h,g,f);rails.quad(d,c,g,h);rails.quad(a,e,f,b);
+    let prev=(i+N-1)%N;let next=j;
+    if (!route.closed&&i==0)||!route.nodes[prev].rail||route.nodes[prev].gap{rails.quad(a,d,h,e);}
+    if (!route.closed&&j==N-1)||!route.nodes[next].rail||route.nodes[next].gap{rails.quad(b,f,g,c);}
    }}
   }
   if !route.closed{let i=N-1;let a=route.edge(i,-8.,0.);let b=route.edge(i,8.,0.);let d=route.frames[i].forward*12.;meshes[0].quad(a,a+d,b+d,b);}
   for (i,m) in meshes.into_iter().enumerate(){m.insert(&mut colliders,ROAD_TAG+i as u128,[0.95,0.68,0.18,1.0][i]);}
-  rails.insert(&mut colliders,RAIL_TAG,0.35);
+  rails.insert(&mut colliders,RAIL_TAG,0.08);
   colliders.insert(ColliderBuilder::cuboid(310.,0.20,310.).translation(vector![0.,-0.35,0.]).friction(0.55).user_data(GRASS_TAG).build());
   let f=route.frames[0];let p=route.nodes[0].p+f.up*(CENTER+0.07)+f.forward*2.5;
   let body=bodies.insert(RigidBodyBuilder::dynamic().position(Isometry::from_parts(Translation3::from(p.coords),f.rotation())).ccd_enabled(true).can_sleep(false).linear_damping(0.035).angular_damping(0.8).build());
   // Compact chassis collider, lower than wheel hubs and inside the visible body.
-  let chassis=colliders.insert_with_parent(ColliderBuilder::cuboid(0.69,0.16,1.72).mass(MASS).friction(0.38).restitution(0.0).build(),body,&mut bodies);
+  let chassis=colliders.insert_with_parent(ColliderBuilder::cuboid(1.16,0.22,1.98).mass(MASS).friction(0.12).restitution(0.0).build(),body,&mut bodies);
   let mut query=QueryPipeline::new();query.update(&colliders);
-  let mut params=IntegrationParameters::default();params.dt=DT;params.max_ccd_substeps=4;
+  let mut params=IntegrationParameters::default();params.dt=DT;params.max_ccd_substeps=8;
   Self{pipeline:PhysicsPipeline::new(),islands:IslandManager::new(),broad:BroadPhaseMultiSap::new(),narrow:NarrowPhase::new(),bodies,colliders,impulse:ImpulseJointSet::new(),multibody:MultibodyJointSet::new(),ccd:CCDSolver::new(),query,params,body,chassis}
  }
  // A landing, brake event or ground strike is not a guardrail collision.
@@ -132,6 +146,23 @@ impl World{
    let other=if pair.collider1==self.chassis{pair.collider2}else{pair.collider1};
    if pair.has_any_active_contact&&self.colliders[other].user_data==RAIL_TAG{Some(pair.total_impulse_magnitude())}else{None}
   }).fold(0.,f32::max)
+ }
+ // Secondary translational sweep uses the actual static rail mesh, not a centerline.
+ // Keep separating motion available when the car is already touching a barrier.
+ fn prevent_rail_tunnel(&mut self,old:Isometry<Real>)->bool{
+  let now=*self.bodies[self.body].position();let delta=now.translation.vector-old.translation.vector;
+  if delta.norm_squared()<0.000001{return false}
+  let rails=|_:ColliderHandle,c:&Collider|c.user_data==RAIL_TAG;
+  let filter=QueryFilter::default().predicate(&rails);
+  let shape=Cuboid::new(hull_half());
+  let opts=ShapeCastOptions{max_time_of_impact:1.,target_distance:0.005,stop_at_penetration:false,compute_impact_geometry_on_penetration:true};
+  let Some((_,hit))=self.query.cast_shape(&self.bodies,&self.colliders,&old,&delta,&shape,opts,filter)else{return false};
+  let n=*hit.normal1;let approach=delta.dot(&n);
+  if approach>= -0.00001||hit.time_of_impact>=1.||!n.iter().all(|v|v.is_finite()){return false}
+  let mut safe=now;let t=(hit.time_of_impact-0.012/delta.norm()).clamp(0.,1.);
+  safe.translation.vector=old.translation.vector+delta*t;
+  let b=&mut self.bodies[self.body];let v=*b.linvel();b.set_position(safe,true);
+  b.set_linvel(v-n*v.dot(&n).min(0.),true);true
  }
  fn step(&mut self){self.pipeline.step(&vector![0.,-9.81,0.],&self.params,&mut self.islands,&mut self.broad,&mut self.narrow,&mut self.bodies,&mut self.colliders,&mut self.impulse,&mut self.multibody,&mut self.ccd,Some(&mut self.query),&(),&());}
 }
@@ -149,10 +180,10 @@ fn grip_forces(long:f32,side:f32,cap:f32,steering_priority:bool)->(f32,f32){
  }
 }
 pub struct Race{
- pub route:Route,world:World,ticks:u32,checkpoint:usize,started:bool,finished:bool,progress:f32,surface:u32,offroad:bool,airborne:bool,steer:f32,boost:u32,impact:f32,suspension:[f32;4],supported:bool,support_up:Vector<Real>,rail_hold:u32
+ pub route:Route,world:World,ticks:u32,checkpoint:usize,started:bool,finished:bool,progress:f32,surface:u32,offroad:bool,airborne:bool,steer:f32,boost:u32,impact:f32,suspension:[f32;4],supported:bool,support_up:Vector<Real>,rail_hold:u32,reverse:bool
 }
 impl Race{
- pub fn new(route:Route)->Self{let world=World::new(&route);Self{route,world,ticks:0,checkpoint:0,started:false,finished:false,progress:0.,surface:0,offroad:false,airborne:false,steer:0.,boost:0,impact:0.,suspension:[0.;4],supported:false,support_up:vector![0.,1.,0.],rail_hold:0}}
+ pub fn new(route:Route)->Self{let world=World::new(&route);Self{route,world,ticks:0,checkpoint:0,started:false,finished:false,progress:0.,surface:0,offroad:false,airborne:false,steer:0.,boost:0,impact:0.,suspension:[0.;4],supported:false,support_up:vector![0.,1.,0.],rail_hold:0,reverse:false}}
  fn body(&self)->&RigidBody{&self.world.bodies[self.world.body]}
  fn origin(&self)->Point<Real>{self.body().position()*point![0.,-CENTER,0.]}
  pub fn respawn(&mut self){
@@ -160,7 +191,7 @@ impl Race{
   let mut i=self.route.gate(self.checkpoint.min(3));while self.checkpoint>0&&self.route.frames[i].up.y<0.85{self.checkpoint-=1;i=self.route.gate(self.checkpoint);}
   let f=self.route.frames[i];let p=self.route.nodes[i].p+f.up*(CENTER+0.12)+f.forward*2.5;
   let b=&mut self.world.bodies[self.world.body];b.set_position(Isometry::from_parts(Translation3::from(p.coords),f.rotation()),true);b.set_linvel(vector![0.,0.,0.],true);b.set_angvel(vector![0.,0.,0.],true);b.reset_forces(true);b.reset_torques(true);
-  self.progress=i as f32;self.surface=self.route.nodes[i].surface;self.steer=0.;self.boost=0;self.impact=0.;self.suspension=[0.;4];self.airborne=false;self.offroad=false;self.supported=false;self.support_up=f.up;self.rail_hold=0;
+  self.progress=i as f32;self.surface=self.route.nodes[i].surface;self.steer=0.;self.boost=0;self.impact=0.;self.suspension=[0.;4];self.airborne=false;self.offroad=false;self.supported=false;self.support_up=f.up;self.rail_hold=0;self.reverse=false;
  }
  pub fn step(&mut self,gas:f32,brake:f32,steer:f32){
   if self.finished{return}
@@ -168,13 +199,18 @@ impl Race{
   let old=self.origin();let pos=*self.body().position();let velocity=*self.body().linvel();let speed=velocity.norm();
   let up=pos.rotation*vector![0.,1.,0.];let forward=pos.rotation*vector![0.,0.,1.];
   self.steer+=(steer-self.steer)*(DT*14.).min(1.);self.impact=(self.impact-12.*DT).max(0.);
-  let steer_angle=self.steer*0.52/(1.+speed*0.017+speed*speed*0.00030);
+  let longitudinal=velocity.dot(&forward);
+  // Brake to a near stop, then hold S/down (or configured brake) to reverse.
+  if gas>0.05&&longitudinal>=-0.65{self.reverse=false;}
+  else if brake>0.05&&gas<0.05&&longitudinal<=0.65{self.reverse=true;}
+  let steer_angle=self.steer*0.52/(1.+speed*0.025+speed*speed*0.00085);
   let mut contacts=0;let mut road_contacts=0;let mut near_road=0;let mut normal_sum=vector![0.,0.,0.];let mut near_normal=vector![0.,0.,0.];let mut forces=[None;4];
   let was_supported=self.supported;let old_support=self.support_up;
   self.surface=4;
   for (i,(x,z,radius)) in WHEELS.iter().copied().enumerate(){
    let attach=pos*point![x,0.14,z];let ray=Ray::new(attach,-up);
-   let hit=self.world.query.cast_ray_and_get_normal(&self.world.bodies,&self.world.colliders,&ray,REST+radius+WHEEL_TRAVEL,true,QueryFilter::default().exclude_rigid_body(self.world.body));
+   let ground=|_:ColliderHandle,c:&Collider|c.user_data!=RAIL_TAG;
+   let hit=self.world.query.cast_ray_and_get_normal(&self.world.bodies,&self.world.colliders,&ray,REST+radius+WHEEL_TRAVEL,true,QueryFilter::default().exclude_rigid_body(self.world.body).predicate(&ground));
    let mut target=-0.12;
    if let Some((handle,hit))=hit{
     let tag=self.world.colliders[handle].user_data;
@@ -194,13 +230,14 @@ impl Race{
       let tangent=wheel_forward-n*wheel_forward.dot(&n);let t=tangent.try_normalize(0.0001).unwrap_or(forward);let lateral=n.cross(&t).normalize();
       let vf=v.dot(&t);let vl=v.dot(&lateral);
       let mu=[1.92,1.12,0.32,2.03,0.70][s as usize];
-      let engine=gas*if z<0.{if self.boost>0||s==3{10000.}else{6500.}}else{0.};
-      let brake_force=if vf.abs()>0.4{-vf.signum()*brake*6500.}else{-vf*brake*6500.};
+      let engine=if self.reverse{if z<0.{-brake*3500.*(1.-(-longitudinal/REVERSE_MAX).clamp(0.,1.))}else{0.}}else{gas*if z<0.{if self.boost>0||s==3{10000.}else{6500.}}else{0.}};
+      let service=if self.reverse{gas}else{brake};
+      let brake_force=-vf.clamp(-1.,1.)*service*6500.;
       let long=engine+brake_force-vf*24.;
-      let lateral_force=-vl*MASS*[4.5,3.3,3.0,4.2,3.0][s as usize];
+      let lateral_force=-vl*MASS*[3.2,2.4,1.8,3.2,2.0][s as usize];
       let (long,side)=grip_forces(long,lateral_force,load*mu,s==0||s==3);
       let tire=t*long+lateral*side;
-      forces[i]=Some((n*load+tire,at));
+      forces[i]=Some((n*load,tire,at));
      }
     }
    }
@@ -212,7 +249,14 @@ impl Race{
   if self.surface==3&&speed>3.{self.boost=90;}else{self.boost=self.boost.saturating_sub(1);}
   {
    let b=&mut self.world.bodies[self.world.body];b.reset_forces(true);b.reset_torques(true);
-   for (force,point) in forces.into_iter().flatten(){b.add_force_at_point(force,point,true);}
+   for (spring,tire,point) in forces.into_iter().flatten(){
+    // Suspension still transfers loads at each wheel. Arcade tire forces act at
+    // the COM; preserve their yaw moment but remove the artificial roll lever.
+    b.add_force_at_point(spring,point,true);b.add_force(tire,true);
+    let normal=if self.supported{self.support_up}else{up};
+    let yaw=(point-Point::from(pos.translation.vector)).cross(&tire).dot(&normal);
+    b.add_torque(normal*yaw,true);
+   }
    let drag=velocity*(0.8+speed*0.45);b.add_force(-drag,true);
    if self.supported||contacts>0{
     // Follow the local surface normal, including banked and inverted road. Do not steer or
@@ -236,9 +280,23 @@ impl Race{
    }
   }
   self.world.step();
+  let swept=self.world.prevent_rail_tunnel(pos);
+  if self.supported{
+   // Road-relative anti-roll constraint, independent of world Y. It also works
+   // on banked roads and loops. Preserve heading, do not snap to track center.
+   let n=self.support_up;let b=&mut self.world.bodies[self.world.body];let mut pose=*b.position();
+   let f=pose.rotation*vector![0.,0.,1.];let u=pose.rotation*vector![0.,1.,0.];
+   if let Some(t)=(f-n*f.dot(&n)).try_normalize(0.001){
+    let right=n.cross(&t).normalize();let target=UnitQuaternion::from_rotation_matrix(&Rotation3::from_matrix_unchecked(Matrix3::from_columns(&[right,n,t])));
+    let tilt=u.dot(&n).clamp(-1.,1.).acos();let max_tilt=0.12;
+    if tilt>max_tilt{pose.rotation=target.slerp(&pose.rotation,max_tilt/tilt);b.set_position(pose,true);}
+    let w=*b.angvel();let yaw_limit=(18./speed.max(8.)).clamp(0.20,2.25);let yaw=w.dot(&n).clamp(-yaw_limit,yaw_limit);
+    let other=w-n*w.dot(&n);b.set_angvel(n*yaw+other*0.25,true);
+   }
+  }
   let new=self.origin();let actual=*self.body().linvel();let (p,d)=self.route.nearest(new);self.progress=p;
   let rail_impulse=self.world.rail_impulse();
-  if rail_impulse>25.{self.rail_hold=45;}else{self.rail_hold=self.rail_hold.saturating_sub(1);}
+  if rail_impulse>25.||swept{self.rail_hold=45;}else{self.rail_hold=self.rail_hold.saturating_sub(1);}
   // State 15 is a short HUD latch backed only by the actual rail contact pair.
   self.impact=if self.rail_hold>0{4.}else{0.};
   if !new.coords.iter().all(|v|v.is_finite())||d>42.||new.y< -6.||actual.norm()>180.{self.respawn();return;}
