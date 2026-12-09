@@ -38,6 +38,7 @@ export class Network{
   return [p[0]+(p[0]-q[0])*scale,p[1]+(p[1]-q[1])*scale,p[2],p[3]+(p[3]-q[3])*scale,p[4],p[5],p[6],p[7],p[8]];
  }
  latency(){return Math.round(this.rtt);}
+ congested(){return (this.ws?.bufferedAmount??0)>=8192||this.pending.length>=8||this.pending.reduce((n,p)=>n+p.count,0)>36;}
  private clearPending(){clearTimeout(this.flushTimer);this.flushTimer=undefined;this.pending=[];}
  private flush(){
   clearTimeout(this.flushTimer);this.flushTimer=undefined;
@@ -72,7 +73,7 @@ export class Network{
     if(m.type==="start"){this.clearPending();this.seq=0;this.invalid=false;}if(m.type==="results"||m.type==="lobby")this.clearPending();if(m.type==="invalid")this.invalid=true;
     if(["start","lobby","results"].includes(m.type)){this.clearSnapshots();this.lastPacket=undefined;}
     if(m.host!==undefined)this.host=m.host;if(m.running!==undefined)this.running=m.running;if(m.map!==undefined)this.map=m.map;if(m.round!==undefined)this.round=m.round;
-    if(m.peers){this.peers=m.peers;const ids=new Set(m.peers.map(p=>p.id));for(const id of this.samples.keys())if(!ids.has(id))this.samples.delete(id);}
+    if(m.peers){const previous=this.peers;for(const p of m.peers){const old=previous.find(x=>x.slot!==undefined&&x.slot===p.slot);if(old&&old.id!==p.id)this.samples.delete(old.id);}this.peers=m.peers;const ids=new Set(m.peers.map(p=>p.id));for(const id of this.samples.keys())if(!ids.has(id))this.samples.delete(id);}
     if(m.type==="error"){rejectReason=m.message;this.settleJoin?.(false);}cb(m);
    }catch{}
   };
@@ -80,10 +81,10 @@ export class Network{
   ws.onclose=e=>{if(this.ws!==ws)return;clearInterval(this.pingTimer);this.ws=undefined;this.id="";if(this.pending.length)this.invalid=true;this.clearPending();this.clearSnapshots();this.lastPacket=undefined;if(this.token&&e.code!==1008){if(!this.retryUntil)this.retryUntil=performance.now()+35000;if(performance.now()<this.retryUntil){cb({type:"reconnecting",message:"Verbindung unterbrochen · Wiederverbindung…"});this.retry=setTimeout(()=>this.open(room,name,map,cb,spectator,existingOnly),1500);return;}}this.close();cb({type:"closed",message:rejectReason??"Verbindung getrennt."});};
  }
  canInput(){return this.connected()&&this.running&&!this.invalid&&!this.spectator&&this.ws!.bufferedAmount<8192&&this.pending.length<8&&this.pending.reduce((n,p)=>n+p.count,0)<=36&&!this.peers.some(p=>p.id===this.id&&(p.finish!==undefined||p.rejected));}
- input(count:number,gas:number,brake:number,steer:number){if(!this.canInput())return false;const i:Input={count,seq:this.seq,gas,brake,steer},last=this.pending[this.pending.length-1];if(last&&last.count+count<=12&&last.gas===gas&&last.brake===brake&&last.steer===steer)last.count+=count;else this.pending.push(i);this.seq+=count;if(this.pending.length>=8||this.pending.reduce((n,p)=>n+p.count,0)>=36)this.flush();else if(!this.flushTimer)this.flushTimer=setTimeout(()=>this.flush(),20);return true;}
+ input(count:number,gas:number,brake:number,steer:number){if(!this.canInput())return false;const i:Input={count,seq:this.seq,gas,brake,steer},last=this.pending[this.pending.length-1];if(last&&last.count+count<=12&&last.gas===gas&&last.brake===brake&&last.steer===steer)last.count+=count;else this.pending.push(i);this.seq+=count;if(this.pending.length>=8||this.pending.reduce((n,p)=>n+p.count,0)>=36)this.flush();else if(!this.flushTimer)this.flushTimer=setTimeout(()=>this.flush(),25);return true;}
  otherPoses(_now:number):Pose[]{
   const target=Math.max(80,Math.min(240,60+this.rtt*.5+this.jitter*2.5));this.displayDelay+=(target-this.displayDelay)*.035;
-  const desired=this.serverTime()-this.displayDelay;this.displayTime=Math.max(this.displayTime,desired);
+  const desired=this.serverTime()-this.displayDelay;this.displayTime=Math.max(this.displayTime,Math.min(desired,this.lastSnapshot+65||desired));
   const out:Pose[]=[];for(const p of this.peers){if(p.id===this.id)continue;const pose=this.interpolate(p.id,this.displayTime);if(pose)out.push(pose);}return out;
  }
  command(m:object){if(this.connected())this.ws!.send(JSON.stringify(m));}
