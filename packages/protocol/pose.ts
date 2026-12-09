@@ -49,3 +49,20 @@ export class PoseDecoder{
   const w=new DataView(full),q=new Int16Array(COMPONENTS);for(let i=0;i<COMPONENTS;i++)q[i]=w.getInt16(2+i*2,true);this.states.set(slot,q);return p;
  }
 }
+
+// Protocol 5: independently decodable, server-clock-stamped room snapshot.
+// One websocket message, up to 7 other drivers, no delta baseline dependencies.
+export type TimedPose={slot:number;pose:Pose};
+export function encodeSnapshot(time:number,poses:TimedPose[]):ArrayBuffer{
+ const count=Math.min(8,poses.length),b=new ArrayBuffer(10+count*POSE_SIZE),v=new DataView(b);
+ v.setUint8(0,6);v.setUint8(1,count);v.setFloat64(2,time,true);
+ const dst=new Uint8Array(b);for(let i=0;i<count;i++)dst.set(new Uint8Array(encodePose(poses[i].pose,poses[i].slot)),10+i*POSE_SIZE);
+ return b;
+}
+export function decodeSnapshot(b:ArrayBuffer):{time:number;poses:TimedPose[]}|null{
+ if(b.byteLength<10)return null;const v=new DataView(b),count=v.getUint8(1),time=v.getFloat64(2,true);
+ if(v.getUint8(0)!==6||count>8||!Number.isFinite(time)||b.byteLength!==10+count*POSE_SIZE)return null;
+ const poses:TimedPose[]=[];const slots=new Set<number>();
+ for(let i=0;i<count;i++){const p=decodePose(new Uint8Array(b,10+i*POSE_SIZE,POSE_SIZE));if(!p||slots.has(p.slot))return null;slots.add(p.slot);poses.push(p);}
+ return {time,poses};
+}
