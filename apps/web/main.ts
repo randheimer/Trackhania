@@ -51,8 +51,8 @@ async function main(){
  updateBest();
  const snap=()=>[physics.state(0),physics.state(1),physics.state(2),physics.state(3),physics.state(10),physics.state(11),physics.state(21),physics.state(22),physics.state(23),physics.state(24)];
  const pose=(a:number[]):Pose=>[a[0],a[1],a[2],a[4],a[5],a[6],a[7],a[8],a[9]];
- let prev=snap(),curr=prev.slice();let splits:number[]=[];let lastCP=0;let splitUntil=0;
- const sync=()=>{acc=0;prev=snap();curr=prev.slice();renderer.resetCamera();};
+ let prev=snap(),curr=prev.slice(),visual=curr.slice();let hudAt=0,mapAt=0,backgroundAt=0;let splits:number[]=[];let lastCP=0;let splitUntil=0;
+ const sync=()=>{acc=0;prev=snap();curr=prev.slice();visual=curr.slice();renderer.resetCamera();};
  const begin=()=>{paused=false;recorded=false;held.clear();sync();recorder=new Recorder();recorder.add(0,pose(curr),true);raceGhost=record;splits=[];lastCP=0;splitUntil=0;el("#split").textContent="";};
  const reset=()=>{sim.reset();physics.reset(initial());begin();};
  begin();
@@ -77,7 +77,7 @@ async function main(){
  el("#settings-close").addEventListener("click",()=>settings.close());
  const enableAudio=()=>{void audio.enable().catch(()=>{el("#audio-status").textContent="Audio konnte nicht aktiviert werden.";});};
  el("#audio-enable").addEventListener("click",enableAudio);
- const network=new Network(version);let inLobby=false;let raceStart=0,raceEnd=0,onlineFinished=false,spectating=false;
+ const network=new Network(version);let onlineRoom="";let inLobby=false;let raceStart=0,raceEnd=0,onlineFinished=false,spectating=false;
  const playback=new Playback(()=>{paused=true;held.clear();acc=0;menu.showRecords();},()=>renderer.resetCamera());
  const menu=setupMenu(previews,{
   preview(i){const p=previews[i];return renderer.renderPreview(i,p.points,p.surfaces,p.gaps,p.rails,p.frames);},
@@ -92,7 +92,7 @@ async function main(){
   returnLobby(){network.command({type:"lobby"});},
   setMap(i){network.command({type:"map",map:i});},
   join(room,name,mapIndex,spectator,existingOnly){
-   enableAudio();return network.connect(room,name,mapIndex,m=>{
+   onlineRoom=room;enableAudio();return network.connect(room,name,mapIndex,m=>{
     if(m.type==="reconnecting"){inLobby=true;paused=true;held.clear();acc=0;menu.showOnline();menu.setOnline(m.message??"Wiederverbindung…",[],false);menu.setReconnecting(true);return;}
     menu.setReconnecting(false);
     if(m.type==="joined"&&m.running&&m.resumed&&!m.spectator&&raceStart&&map===m.map){inLobby=false;paused=false;menu.hide();raceStart=m.startAt??raceStart;raceEnd=m.endAt??raceEnd;}
@@ -143,6 +143,7 @@ async function main(){
  function frame(now:number){
   const dt=Math.max(0,(now-last)/1000);last=now;
   if(dt>.25){acc=0;held.clear();}
+  const menuOpen=menu.isOpen(),dialogOpen=editor.open||settings.open;
   if(playback.active()){const r=playback.frame(dt);if(r){const [x,z,yaw,y,pitch]=r.pose;renderer.draw(x,z,yaw,r.kmh,Math.min(dt,.1),r.mode===1,undefined,y,pitch,[],0,0,r.mode===2,[0,0,0,0],poseQuat(r.pose));audio.update(0,0,0,false,false,false);}requestAnimationFrame(frame);return;}
   const {gas,brake,steer}=controls.input(held,navigator.getGamepads?.()[0]);
   const until=raceStart?raceStart-network.serverTime():0;
@@ -150,20 +151,30 @@ async function main(){
   const active=!spectating&&!inLobby&&!menu.isOpen()&&!paused&&!editor.open&&!settings.open&&until<=0&&!raceExpired&&(!raceStart||network.canInput());
   physics.drain(()=>{
    prev=curr;curr=snap();
-   if(physics.state(4)>0&&!recorded)recorder.add(physics.state(4),pose(curr),physics.state(6)>0);
-   if(Math.hypot(curr[0]-prev[0],curr[1]-prev[1])>5){prev=curr.slice();renderer.resetCamera();}
+   if(!raceStart&&physics.state(4)>0&&!recorded)recorder.add(physics.state(4),pose(curr),physics.state(6)>0);
+   if(Math.hypot(curr[0]-prev[0],curr[1]-prev[1],curr[4]-prev[4])>5){prev=curr.slice();visual=curr.slice();renderer.resetCamera();}
   });
   // Command replies (reset/respawn) can change position without a step packet.
-  const latest=snap();if(latest.some((v,i)=>v!==curr[i])){prev=latest.slice();curr=latest;renderer.resetCamera();}
+  const latest=snap();if(latest.some((v,i)=>v!==curr[i])){prev=latest.slice();curr=latest;visual=latest.slice();renderer.resetCamera();}
   if(active){acc=Math.min(.1,acc+Math.min(dt,.1));const n=Math.min(12,Math.floor(acc*120));const q=raceStart?quantize(gas,brake,steer):{gas,brake,steer};if(physics.advance(n,q.gas,q.brake,q.steer)){if(raceStart)network.input(n,q.gas,q.brake,q.steer);acc-=n/120;}}else acc=0;
-  const alpha=!active?1:Math.min(1,acc*120);
-  if(spectating&&!menu.isOpen()){const p=network.otherPoses(now);if(p.length){const [x,z,yaw,y,pitch]=p[0];renderer.draw(x,z,yaw,0,Math.min(dt,.1),close,undefined,y,pitch,p.slice(1),0,0,true,[0,0,0,0],poseQuat(p[0]));minimap.draw(x,z);}else renderer.draw(curr[0],curr[1],curr[2],0,Math.min(dt,.1),false,undefined,curr[4],curr[5],[],0,0,true,[0,0,0,0],poseQuat(pose(curr)));message.textContent="Zuschauer · ESC Menü";audio.update(0,0,0,false,false,false);requestAnimationFrame(frame);return;}
-  const yawDelta=Math.atan2(Math.sin(curr[2]-prev[2]),Math.cos(curr[2]-prev[2]));
-  renderer.draw(prev[0]+(curr[0]-prev[0])*alpha,prev[1]+(curr[1]-prev[1])*alpha,prev[2]+yawDelta*alpha,curr[3],Math.min(dt,.1),close,ghostToggle.checked?poseAt(raceGhost,Math.max(0,physics.state(4)-1+alpha)):undefined,prev[4]+(curr[4]-prev[4])*alpha,prev[5]+(curr[5]-prev[5])*alpha,network.otherPoses(now),physics.state(14),!paused&&!menu.isOpen()&&!editor.open&&!settings.open&&!physics.state(6)?physics.state(16)*Math.min(dt,.1):0,false,[physics.state(17),physics.state(18),physics.state(19),physics.state(20)],mixQuat(prev.slice(6,10) as Quat,curr.slice(6,10) as Quat,alpha));
+  // Render toward the latest predicted state using monotonic real frame time, not
+  // the simulation accumulator (which drops when a worker request is dispatched).
+  const alpha=1-Math.exp(-Math.min(dt,.1)*75);
+  for(const i of [0,1,3,4,5])visual[i]+=(curr[i]-visual[i])*alpha;
+  visual[2]+=Math.atan2(Math.sin(curr[2]-visual[2]),Math.cos(curr[2]-visual[2]))*alpha;
+  const qView=mixQuat(visual.slice(6,10) as Quat,curr.slice(6,10) as Quat,alpha);visual.splice(6,4,...qView);
+  const peers=network.connected()?network.otherPoses(now):[];
+  if(spectating&&!menu.isOpen()){const p=peers;if(p.length){const [x,z,yaw,y,pitch]=p[0];renderer.draw(x,z,yaw,0,Math.min(dt,.1),close,undefined,y,pitch,p.slice(1),0,0,true,[0,0,0,0],poseQuat(p[0]));minimap.draw(x,z);}else renderer.draw(curr[0],curr[1],curr[2],0,Math.min(dt,.1),false,undefined,curr[4],curr[5],[],0,0,true,[0,0,0,0],poseQuat(pose(curr)));message.textContent="Zuschauer · ESC Menü";audio.update(0,0,0,false,false,false);requestAnimationFrame(frame);return;}
+  if(!menuOpen&&!dialogOpen||now>=backgroundAt){
+   backgroundAt=now+100;
+   renderer.draw(visual[0],visual[1],visual[2],visual[3],Math.min(dt,.1),close,!raceStart&&ghostToggle.checked?poseAt(raceGhost,Math.max(0,physics.state(4)-1)):undefined,visual[4],visual[5],peers,physics.state(14),!paused&&!menuOpen&&!dialogOpen&&!physics.state(6)?physics.state(16)*Math.min(dt,.1):0,false,[physics.state(17),physics.state(18),physics.state(19),physics.state(20)],qView);
+  }
 
-  minimap.draw(curr[0],curr[1]);
+  if(!menuOpen&&!dialogOpen&&now>=mapAt){mapAt=now+40;minimap.draw(visual[0],visual[1]);}
   const ticks=physics.state(4),cp=physics.state(5),finished=physics.state(6)>0;
 
+  if(now>=hudAt){hudAt=now+33;
+  if(network.connected())text(el("#online-hud"),network.names().length+" Teilnehmer · "+onlineRoom+" · "+network.latency()+" ms"+(raceStart&&!spectating&&network.congested()?" · Netzpuffer":""));
   el("#restart").toggleAttribute("disabled",!!raceStart);
   nextButton.hidden=!(finished&&!inLobby&&!raceStart&&!network.connected()&&map!==CUSTOM&&map<tracks.length-1);
   if(cp<lastCP){lastCP=cp;splits.length=cp;}
@@ -176,6 +187,7 @@ async function main(){
   audio.update(curr[3],physics.state(16)<-.25?brake:gas,steer,physics.state(8)!==0,boost,!menu.isOpen()&&!paused&&!editor.open&&!settings.open&&!finished&&!renderer.isLost());
   message.textContent=raceStart&&network.invalidRun()?"Lauf ungültig · ESC zurück zur Lobby":physics.error?physics.error:renderer.isLost()?"Grafikgerät verloren. Bitte Seite neu laden.":until>0?String(Math.ceil(until/1000)):raceExpired?"Runde beendet":paused?"Pause · Menü zum Fortsetzen":finished?"Ziel! "+fmt(ticks)+(map===CUSTOM?"":" · "+medalFor(map,ticks))+" · R für neuen Versuch":!ticks?(raceStart?"LOS!":"W / ↑ zum Starten"):physics.state(15)>3?"Kontakt mit Leitplanke":physics.state(12)>0?"":physics.state(7)>0?"Abseits der Strecke":"";
   el("#audio-status").textContent=audio.status()==="recording"?"Motor: Aufnahme":audio.status()==="fallback"?"Motor: Offline-Ersatzsound":audio.status()==="loading"?"Motor: lädt…":"Audio beim Start aktivieren";
+  }
   requestAnimationFrame(frame);
  }
  requestAnimationFrame(frame);
