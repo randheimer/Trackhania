@@ -100,6 +100,7 @@ export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[],surface
   const cached=id>=0?previewCache.get(id):undefined;if(cached)return cached;
   const task=previewQueue.then(async()=>{
    if(lost)throw Error("GPU lost");
+   if(!document.body.classList.contains("menu-open")&&!document.querySelector<HTMLDialogElement>("#editor")?.open)throw Error("Preview deferred while racing");
    const w=384,h=216,bytesPerRow=1536;
    const data=new Float32Array(makeTrack(p,s,g,closed,r,Math.max(0,id),frames).data);
    const vb=device.createBuffer({size:data.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
@@ -123,15 +124,17 @@ export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[],surface
   });
   if(id>=0)previewCache.set(id,task);previewQueue=task.then(()=>{},()=>{previewCache.delete(id);});return task;
  }
- let eye:Vec|undefined;let cameraOrientation:Quat|undefined;let lost=false;let resolution=1;
+ let eye:Vec|undefined;let cameraOrientation:Quat|undefined;let lost=false;let resolution=1;let framesInFlight=0;let skippedDt=0,skippedDistance=0;
  void device.lost.then(()=>{lost=true;document.querySelector("#message")!.textContent="Grafikgerät verloren. Bitte Seite neu laden.";});
  return {renderPreview,setLivery(index:number){const l=liveries[index];if(!l)return;for(const {factoryBase,carBase,carBuffer} of cars){for(let i=3;i<factoryBase.length;i+=6){const r=factoryBase[i],g=factoryBase[i+1],b=factoryBase[i+2];const shade=g/.19;const blue=shade>.4&&shade<1.1&&Math.abs(r-.12*shade)<.00001&&Math.abs(b-.29*shade)<.00001;const k=r/.78;const red=k>.4&&k<1.1&&Math.abs(g-.09*k)<.00001&&Math.abs(b-.075*k)<.00001;const c=blue?l.body:red?l.stripe:undefined;for(let j=0;j<3;j++)carBase[(i-3)/6*10+3+j]=c?c[j]*(blue?shade:k):factoryBase[i+j];}device.queue.writeBuffer(carBuffer,0,carBase);}},setQuality(value:number){resolution=value;},isLost(){return lost;},setTrack(p:Vec[],s:number[],g:boolean[],loop=false,r:boolean[]=[],id=0,frames?:RoadFrame[]){
   const data=new Float32Array(makeTrack(p,s,g,loop,r,id,frames).data);
   const next=device.createBuffer({size:data.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
   device.queue.writeBuffer(next,0,data);const old=staticBuf;staticBuf=next;track=data;
   void device.queue.onSubmittedWorkDone().then(()=>old.destroy());eye=undefined;cameraOrientation=undefined;
- },resetCamera(){eye=undefined;cameraOrientation=undefined;travel=0;},draw(x:number,z:number,yaw:number,speed:number,dt:number,close:boolean,ghost?:Pose,y=0,pitch=0,peers:Pose[]=[],steer=0,distance=0,overhead=false,suspension:number[]=[0,0,0,0],orientation:Quat=anglesQuat(yaw,pitch)){
+ },resetCamera(){eye=undefined;cameraOrientation=undefined;travel=0;skippedDt=0;skippedDistance=0;},draw(x:number,z:number,yaw:number,speed:number,dt:number,close:boolean,ghost?:Pose,y=0,pitch=0,peers:Pose[]=[],steer=0,distance=0,overhead=false,suspension:number[]=[0,0,0,0],orientation:Quat=anglesQuat(yaw,pitch)){
   if(lost)return;
+  if(framesInFlight>=2){skippedDt=Math.min(.1,skippedDt+dt);skippedDistance+=distance;return;}
+  dt=Math.min(.1,dt+skippedDt);distance+=skippedDistance;skippedDt=0;skippedDistance=0;
   const {carBase,carBuffer}=cars[resolution<1?1:0];
   const scale=Math.min(devicePixelRatio,1.5)*resolution;
   const w=Math.min(device.limits.maxTextureDimension2D,Math.max(1,Math.floor(canvas.clientWidth*scale))),h=Math.min(device.limits.maxTextureDimension2D,Math.max(1,Math.floor(canvas.clientHeight*scale)));
@@ -159,6 +162,7 @@ export async function makeRenderer(canvas:HTMLCanvasElement,points:Vec[],surface
   const pass=encoder.beginRenderPass({colorAttachments:[{view:msaa?msaa.createView():view,resolveTarget:msaa?view:undefined,clearValue:{r:.52,g:.70,b:.86,a:1},loadOp:"clear",storeOp:msaa?"discard":"store"}],depthStencilAttachment:{view:depth.createView(),depthClearValue:1,depthLoadOp:"clear",depthStoreOp:"discard"}});
   pass.setPipeline(msaa?aaPipeline:pipeline);pass.setBindGroup(0,group);pass.setBindGroup(1,shadowGroup);pass.setVertexBuffer(0,staticBuf);pass.draw(track.length/6);
   pass.setPipeline(msaa?aaVehiclePipeline:vehiclePipeline);pass.setVertexBuffer(0,carBuffer);pass.setVertexBuffer(1,instanceBuffer);pass.draw(carBase.length/10,count);pass.end();device.queue.submit([encoder.finish()]);
+  framesInFlight++;void device.queue.onSubmittedWorkDone().then(()=>{framesInFlight--;},()=>{framesInFlight--;});
 
  }};
 }
