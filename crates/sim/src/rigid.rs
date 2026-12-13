@@ -34,6 +34,8 @@ impl Frame{
 #[derive(Clone)]
 pub struct Route{pub map:u32,pub nodes:[Node;N],pub frames:[Frame;N],pub closed:bool}
 fn smooth(t:f32)->f32{let t=t.clamp(0.,1.);t*t*(3.-2.*t)}
+#[derive(Clone,Copy)]
+struct StuntGuide{forward:Vector<Real>,right:Vector<Real>,up:Vector<Real>,offset:f32,height:f32,look:Vector<Real>,looping:bool}
 impl Route{
  fn build(map:u32,nodes:[Node;N],closed:bool,looping:bool)->Self{
   let frames:[Frame;N]=std::array::from_fn(|i|{
@@ -89,6 +91,34 @@ impl Route{
    let a=self.nodes[i].p;let d=self.nodes[(i+1)%N].p-a;let t=((p-a).dot(&d)/d.norm_squared().max(0.000001)).clamp(0.,1.);
    let q=(p-(a+d*t)).norm_squared();if q<best{best=q;pos=i as f32+t;}
   }(pos,best.sqrt())
+ }
+ // Authored stunt courses get a bounded tire assist. The ribbon itself is
+ // authoritative, including its rotated up vector in the loop. Never guide a
+ // custom track, a true gap, a car outside the road, or one facing backwards.
+ fn stunt_guide(&self,p:Point<Real>,forward:Vector<Real>,up:Vector<Real>,speed:f32)->Option<StuntGuide>{
+  if !matches!(self.map,47..=49){return None}
+  let (param,_)=self.nearest(p);
+  let i=(param as usize).min(N-2);if self.nodes[i].gap{return None}
+  let t=(param-i as f32).clamp(0.,1.);let j=i+1;
+  let a=self.nodes[i].p;let delta=self.nodes[j].p-a;let pos=a+delta*t;
+  let fi=self.frames[i];let fj=self.frames[j];
+  let track_forward=(fi.forward*(1.-t)+fj.forward*t).try_normalize(0.001)?;
+  let raw_right=fi.right*(1.-t)+fj.right*t;
+  let right=(raw_right-track_forward*raw_right.dot(&track_forward)).try_normalize(0.001)?;
+  let normal=track_forward.cross(&right);
+  let shift=p-pos;let offset=shift.dot(&right);let h=shift.dot(&normal);
+  if offset.abs()>8.25||!(-0.33..=1.38).contains(&h)||forward.dot(&track_forward)<0.06||up.dot(&normal)<0.32{return None}
+  let mut remaining=(3.0+speed*0.15).min(10.);
+  let mut ahead=pos;
+  for node in self.nodes[j..].iter(){
+   if node.gap{break}
+   let segment=node.p-ahead;let length=segment.norm();
+   if length>=remaining{ahead+=segment*(remaining/length);break}
+   remaining-=length;ahead=node.p;
+  }
+  let ahead=ahead-p;
+  let look=(ahead-normal*ahead.dot(&normal)).try_normalize(0.001).unwrap_or(track_forward);
+  Some(StuntGuide{forward:track_forward,right,up:normal,offset,height:h,look,looping:self.map==49&&(10.0..51.0).contains(&param)})
  }
  pub fn gate(&self,checkpoint:usize)->usize{if self.closed{checkpoint*32%N}else if checkpoint==4{N-1}else if self.map==49&&checkpoint==1{34}else{GATES[checkpoint]}}
  fn crossed(&self,gate:usize,old:Point<Real>,new:Point<Real>)->bool{
@@ -203,6 +233,7 @@ impl Race{
   // Brake to a near stop, then hold S/down (or configured brake) to reverse.
   if gas>0.05&&longitudinal>=-0.65{self.reverse=false;}
   else if brake>0.05&&gas<0.05&&longitudinal<=0.65{self.reverse=true;}
+  let guide=if self.reverse{None}else{self.route.stunt_guide(old,forward,up,speed)};
   let steer_angle=self.steer*0.52/(1.+speed*0.025+speed*speed*0.00085);
   let mut contacts=0;let mut road_contacts=0;let mut near_road=0;let mut normal_sum=vector![0.,0.,0.];let mut near_normal=vector![0.,0.,0.];let mut forces=[None;4];
   let was_supported=self.supported;let old_support=self.support_up;
@@ -243,8 +274,11 @@ impl Race{
    }
    self.suspension[i]+=(target-self.suspension[i])*(DT*28.).min(1.);
   }
-  self.supported=road_contacts>=2||near_road>=2;
-  if let Some(n)=near_normal.try_normalize(0.001){self.support_up=if was_supported&&old_support.dot(&n)>0.25{(old_support*0.68+n*0.32).normalize()}else{n};}
+  let guide=guide.filter(|g|near_road>0||(was_supported&&g.height<1.10));
+  self.supported=road_contacts>=2||near_road>=2||guide.is_some();
+  if let Some(n)=guide.map(|g|g.up).or_else(||near_normal.try_normalize(0.001)){
+   self.support_up=if was_supported&&old_support.dot(&n)>0.25{(old_support*0.68+n*0.32).normalize()}else{n};
+  }
   self.airborne=contacts==0&&!self.supported;self.offroad=road_contacts==0&&near_road==0;
   if self.surface==3&&speed>3.{self.boost=90;}else{self.boost=self.boost.saturating_sub(1);}
   {
@@ -255,7 +289,7 @@ impl Race{
     b.add_force_at_point(spring,point,true);b.add_force(tire,true);
     let normal=if self.supported{self.support_up}else{up};
     let yaw=(point-Point::from(pos.translation.vector)).cross(&tire).dot(&normal);
-    b.add_torque(normal*yaw,true);
+    b.add_torque(normal*yaw*if guide.is_some(){0.3}else{1.},true);
    }
    let drag=velocity*(0.8+speed*0.45);b.add_force(-drag,true);
    if self.supported||contacts>0{
@@ -269,6 +303,30 @@ impl Race{
     b.add_torque(align-pitch_roll*(5500.+speed*45.),true);
     // Strong road-relative grip at speed, including short unloading at a crest.
     b.add_force(-n*((1200.+4.4*speed*speed).min(24000.)*coverage),true);
+    if let Some(g)=guide{
+     // Apply forces, never warp position or yaw. Keep a safe fraction of the
+     // road available to deliberate steering, and do not fight braking.
+     let input=steer.abs().clamp(0.,1.);
+     let steer_weight=1.-0.42*input;
+     let side_velocity=velocity.dot(&g.right);
+     let gravity_side=-9.81*g.right.y;
+     let follow=(-g.offset*2.15-side_velocity*3.1+steer*3.0).clamp(-13.,13.)*steer_weight;
+     b.add_force(g.right*(MASS*(follow-gravity_side)),true);
+     let projected=(forward-g.up*forward.dot(&g.up)).try_normalize(0.001).unwrap_or(g.forward);
+     let yaw_error=g.up.dot(&projected.cross(&g.look)).atan2(projected.dot(&g.look));
+     let turn=((yaw_error+steer*0.095)*33000.-angular.dot(&g.up)*6600.).clamp(-14500.,14500.)*steer_weight;
+     b.add_torque(g.up*turn,true);
+     let steep=(1.-g.up.y).clamp(0.,1.5);
+     b.add_force(-g.up*(MASS*9.81*steep*0.95+MASS*(g.height-0.18).max(0.)*14.),true);
+     if g.looping&&gas>0.05&&brake<0.05{
+      // Sustain drive on the rising section even while a wheel unloads at
+      // the transition. Cut the assist above a safe stunt speed.
+      let along=velocity.dot(&g.forward);
+      let climb=(g.forward.y.max(0.)*10.0+(29.-along).max(0.)*1.1).min(16.);
+      let overspeed=((along-29.)*3.1).clamp(0.,25.);
+      b.add_force(g.forward*(MASS*(gas*climb*(1.-along.max(0.)/47.).clamp(0.,1.)-overspeed)),true);
+     }
+    }
    }else{
     // Free flight: keep angular motion controlled and shorten arcade jumps without a
     // hidden road tether. The launch cap only applies when departing an upright road.
@@ -314,6 +372,39 @@ impl Race{
 #[cfg(test)]
 mod handling_tests {
  use super::*;
+
+ #[test]
+ fn authored_wallrides_and_loop_finish_with_normal_input(){
+  for map in 47..=49{
+   let mut race=Race::new(Route::campaign(map));
+   let mut inverted=false;
+   for tick in 0..3600{
+    // Test ordinary imperfect steering, not a centerline autopilot.
+    let steer=(tick as f32*0.015).sin()*0.10;
+    race.step(1.,0.,steer);
+    let at=race.state(13);
+    if map==49&&(32.0..36.0).contains(&at){
+     let up=race.body().rotation()*vector![0.,1.,0.];
+     inverted|=up.y< -0.8&&race.state(10)>34.&&race.state(12)==0.;
+    }
+    if race.finished{break}
+   }
+   assert!(race.finished&&race.checkpoint==4,"stunt map {map} stalled at {}",race.state(13));
+   if map==49{assert!(inverted,"the Looping must be crossed inverted on the road");}
+  }
+ }
+
+ #[test]
+ fn stunt_support_is_never_available_outside_the_ribbon_or_on_ordinary_roads(){
+  for map in [0,46,47,49]{
+   let route=Route::campaign(map);
+   let i=if map==49{34}else{56};
+   let f=route.frames[i];let p=route.nodes[i].p;
+   assert_eq!(route.stunt_guide(p,f.forward,f.up,24.).is_some(),map>=47);
+   assert!(route.stunt_guide(p+f.up*3.,f.forward,f.up,24.).is_none());
+   assert!(route.stunt_guide(p,-f.forward,f.up,24.).is_none());
+  }
+ }
 
  #[test]
  fn road_prioritizes_steering_without_exceeding_the_friction_circle(){
