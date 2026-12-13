@@ -2,7 +2,9 @@ import {roadFrames,type Vec,type RoadFrame} from "./math";
 type Color=Vec;
 export type WheelRange={start:number;end:number;x:number;y:number;z:number;radius:number;front:boolean};
 export class Mesh{
- data:number[]=[];wheels:WheelRange[]=[];
+ data:number[]=[];wheels:WheelRange[]=[];paintSlots?:Uint8Array;uvs?:Float32Array;
+ smoothNormals?:Float32Array;
+ roadNormals?:number[];
  tri(a:Vec,b:Vec,c:Vec,col:Color){this.data.push(...a,...col,...b,...col,...c,...col);}
  quad(a:Vec,b:Vec,c:Vec,d:Vec,col:Color){this.tri(a,b,c,col);this.tri(a,c,d,col);}
  box(x:number,y:number,z:number,w:number,h:number,l:number,col:Color,angle=0){
@@ -38,14 +40,22 @@ export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],close
   const p=points[i],f=frames[i];return p.map((v,k)=>v+f.right[k]*offset+f.up[k]*y) as Vec;
  };
 
+ m.roadNormals=[];
+ // The shared physics frames give each corner the same normal on either side of a seam.
+ const ribbon=(i:number,j:number,x0:number,x1:number,y:number,color:Color)=>{
+  const o=m.data.length/2, a=edge(i,x0,y),b=edge(i,x1,y),c=edge(j,x1,y),d=edge(j,x0,y);
+  m.quad(a,b,c,d,color);
+  const u=frames[i].up,v=frames[j].up;
+  for(const [k,normal] of [u,u,v,u,v,v].entries())for(let h=0;h<3;h++)m.roadNormals![o+k*3+h]=normal[h];
+ };
  for(let i=0;i<(closed?n:n-1);i++){
   const j=(i+1)%n;
   if(gaps[i])continue;
   const surface=surfaces[i]??0;
   const road:Color=surface===1?[.57,.33,.15]:surface===2?[.48,.76,.88]:surface===3?[.12,.33,.40]:[.25,.28,.32];
-  m.quad(edge(i,-8,0),edge(i,8,0),edge(j,8,0),edge(j,-8,0),road);
+  ribbon(i,j,-8,8,0,road);
   if(surface===3){
-   m.quad(edge(i,-6,.018),edge(i,6,.018),edge(j,6,.018),edge(j,-6,.018),[.95,.58,.08]);
+   ribbon(i,j,-6,6,.018,[.95,.58,.08]);
    m.tri(edge(i,-3,.03),edge(i,3,.03),edge(j,0,.03),[.97,.98,.85]);
   }
   if(points[i][1]>.2||points[j][1]>.2){
@@ -54,7 +64,7 @@ export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],close
   }
   const curb:Color=i%2?[.85,.88,.90]:[.8,.10,.12];
   for(const s of [-1,1]){
-    m.quad(edge(i,s*7.4,.025),edge(i,s*8,.025),edge(j,s*8,.025),edge(j,s*7.4,.025),curb);
+    ribbon(i,j,s*7.4,s*8,.025,curb);
     m.quad(edge(i,s*8.1,.005),edge(i,s*8.25,.005),edge(j,s*8.25,.005),edge(j,s*8.1,.005),[.88,.9,.92]);
   }
   if(rails[i]){
@@ -67,8 +77,8 @@ export function makeTrack(points:Vec[],surfaces:number[],gaps:boolean[]=[],close
    }
   }
   if(surface===0){
-   if(i%3===0)m.quad(edge(i,-.09,.016),edge(i,.09,.016),edge(j,.09,.016),edge(j,-.09,.016),[.75,.78,.80]);
-   for(const s of [-1,1])m.quad(edge(i,s*2.7,.009),edge(i,s*3.1,.009),edge(j,s*3.1,.009),edge(j,s*2.7,.009),[.22,.24,.26]);
+   if(i%3===0)ribbon(i,j,-.09,.09,.016,[.75,.78,.80]);
+   for(const s of [-1,1])ribbon(i,j,s*2.7,s*3.1,.009,[.22,.24,.26]);
   }
   for(const s of [-1,1]){
    m.quad(edge(i,s*8,-.012),edge(i,s*10,-.012),edge(j,s*10,-.012),edge(j,s*8,-.012),[.40,.43,.42]);
